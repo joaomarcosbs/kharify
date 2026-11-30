@@ -131,15 +131,16 @@ model Organization {
   document  String?          @db.VarChar(14)
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  users        UserOrganizationRole[]
-  accounts     Account[]
-  categories   Category[]
-  costCenters  CostCenter[]
-  bills        Bill[]
-  transactions Transaction[]
-  debts        Debt[]
-  auditLogs    AuditLog[]
-  pluggyItems  PluggyItem[]
+  users         UserOrganizationRole[]
+  accounts      Account[]
+  categories    Category[]
+  categoryRules CategoryRule[]
+  costCenters   CostCenter[]
+  bills         Bill[]
+  transactions  Transaction[]
+  debts         Debt[]
+  auditLogs     AuditLog[]
+  pluggyItems   PluggyItem[]
 
   @@map("organizations")
 }
@@ -195,12 +196,29 @@ model Category {
   groupType      CategoryGroupType @map("group_type")
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   bills        Bill[]
   transactions Transaction[]
+  rules        CategoryRule[]
 
   @@index([organizationId])
   @@map("categories")
+}
+
+/// "If the description contains <pattern>, use this category". Applied to uncategorized transactions.
+model CategoryRule {
+  id              String           @id @default(uuid()) @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  pattern         String
+  transactionType TransactionType? @map("transaction_type")
+  categoryId      String           @map("category_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category     Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("category_rules")
 }
 
 model CostCenter {
@@ -263,6 +281,8 @@ model Transaction {
   isCardPayment       Boolean           @default(false) @map("is_card_payment")
   // Not yet posted by the bank: shown on the invoice/lists but excluded from balances and reports
   isPending           Boolean           @default(false) @map("is_pending")
+  // Category as classified by Pluggy (pt-BR when available); kept even if the user recategorizes
+  pluggyCategory      String?           @map("pluggy_category")
   amount              Decimal           @db.Decimal(18, 2)
   date                DateTime          @db.Date
   description         String?

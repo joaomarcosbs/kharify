@@ -31,6 +31,8 @@ export interface PluggyTransactionLike {
   descriptionRaw?: string | null;
   status?: string;
   operationType?: string | null;
+  category?: string | null;
+  categoryTranslated?: string | null;
   creditCardMetadata?: {
     billForecastDate?: string | null;
     installmentNumber?: number | null;
@@ -162,4 +164,10 @@ export function detectCardPaymentIds(
   }
 
   return ids;
+}
+
+/** Pluggy's category for a transaction, preferring the pt-BR label. */
+export function pluggyCategoryOf(tx: PluggyTransactionLike): string | null {
+  const value = (tx.categoryTranslated || tx.category || '').trim();
+  return value ? value.slice(0, 80) : null;
 }
