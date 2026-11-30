@@ -20,6 +20,7 @@ import {
   User,
   UserPlus,
   Settings2,
+  Target,
   Tags,
 } from "lucide-react"
 
@@ -70,6 +71,11 @@ const data = {
       title: "Categorias",
       url: "/categories",
       icon: Tags,
+    },
+    {
+      title: "Centros de Custo",
+      url: "/cost-centers",
+      icon: Target,
     },
     {
       title: "Entradas Fixas",
