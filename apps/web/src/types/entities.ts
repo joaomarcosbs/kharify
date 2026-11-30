@@ -73,6 +73,16 @@ export interface Category {
   createdAt: string
 }
 
+export interface CategoryRule {
+  id: string
+  organizationId: string
+  /** Trecho que a descrição da transação deve conter (sem diferenciar acentos/maiúsculas). */
+  pattern: string
+  categoryId: string
+  transactionType?: 'entrada' | 'saida' | null
+  createdAt: string
+}
+
 export interface CostCenter {
   id: string
   organizationId: string
@@ -124,6 +134,8 @@ export interface Transaction {
   isCardPayment?: boolean
   /** Ainda não lançada pelo banco: aparece nas listas e faturas, mas não entra em saldos nem relatórios. */
   isPending?: boolean
+  /** Categoria classificada pelo Pluggy (mantida mesmo se você recategorizar). */
+  pluggyCategory?: string | null
   createdAt: string
   // Relações expandidas
   account?: Account | null
