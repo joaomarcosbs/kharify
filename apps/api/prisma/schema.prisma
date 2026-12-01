@@ -131,17 +131,18 @@ model Organization {
   document  String?          @db.VarChar(14)
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  users          UserOrganizationRole[]
-  accounts       Account[]
-  categories     Category[]
-  categoryRules  CategoryRule[]
-  spendingLimits SpendingLimit[]
-  costCenters    CostCenter[]
-  bills          Bill[]
-  transactions   Transaction[]
-  debts          Debt[]
-  auditLogs      AuditLog[]
-  pluggyItems    PluggyItem[]
+  users               UserOrganizationRole[]
+  accounts            Account[]
+  categories          Category[]
+  categoryRules       CategoryRule[]
+  recurringDismissals RecurringDismissal[]
+  spendingLimits      SpendingLimit[]
+  costCenters         CostCenter[]
+  bills               Bill[]
+  transactions        Transaction[]
+  debts               Debt[]
+  auditLogs           AuditLog[]
+  pluggyItems         PluggyItem[]
 
   @@map("organizations")
 }
@@ -240,6 +241,21 @@ model SpendingLimit {
 
   @@index([organizationId])
   @@map("spending_limits")
+}
+
+/// A detected recurring payment the user said is not recurring: never suggested again.
+model RecurringDismissal {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  /// Normalized description (see recurrenceKey); with `type` it identifies the series.
+  key            String
+  type           TransactionType
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, type, key])
+  @@map("recurring_dismissals")
 }
 
 model CostCenter {
