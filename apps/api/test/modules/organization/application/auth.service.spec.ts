@@ -10,7 +10,7 @@ describe('AuthService', () => {
 
   const mockPrisma = {
     user: {
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       create: jest.fn(),
     },
     organization: {
@@ -44,12 +44,12 @@ describe('AuthService', () => {
     }).compile();
 
     service = module.get<AuthService>(AuthService);
-    mockPrisma.user.findUnique.mockClear();
+    mockPrisma.user.findFirst.mockReset();
   });
 
   describe('register', () => {
     it('deve jogar BadRequestException se email já estiver em uso', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({ id: 'exists' });
+      mockPrisma.user.findFirst.mockResolvedValue({ id: 'exists' });
 
       await expect(
         service.register({
@@ -64,7 +64,7 @@ describe('AuthService', () => {
     });
 
     it('deve avançar e iniciar transação de banco se tudo estiver limpo', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.findFirst.mockResolvedValue(null);
       mockPrisma.$transaction.mockResolvedValue({
         user: { id: 'u1', email: 'j@j.com' },
         org: { id: 'o1' },
@@ -81,6 +81,44 @@ describe('AuthService', () => {
 
       expect(res.access_token).toBe('token-123');
       expect(res.user.id).toBe('u1');
+    });
+  });
+
+  describe('email normalization', () => {
+    it('busca sem diferenciar maiúsculas e grava o e-mail em minúsculas', async () => {
+      mockPrisma.user.findFirst.mockResolvedValue(null);
+      mockPrisma.$transaction.mockImplementation(
+        async (fn: (tx: unknown) => unknown) =>
+          fn({
+            organization: {
+              create: jest.fn().mockResolvedValue({ id: 'o1' }),
+            },
+            user: {
+              create: jest
+                .fn()
+                .mockImplementation(({ data }: { data: { email: string } }) =>
+                  Promise.resolve({ id: 'u1', email: data.email }),
+                ),
+            },
+            userOrganizationRole: { create: jest.fn() },
+          }),
+      );
+
+      const res = await service.register({
+        name: 'João',
+        email: '  Joao@Exemplo.COM ',
+        password: 'password1',
+        document: '12345678900',
+        organizationName: 'Familia',
+        organizationType: 'pessoal' as any,
+      });
+
+      expect(mockPrisma.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { email: { equals: 'joao@exemplo.com', mode: 'insensitive' } },
+        }),
+      );
+      expect(res.user.email).toBe('joao@exemplo.com');
     });
   });
 

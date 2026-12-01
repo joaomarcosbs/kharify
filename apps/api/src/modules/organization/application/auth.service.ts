@@ -28,10 +28,24 @@ export class AuthService {
     this.googleClient = new OAuth2Client(googleClientId);
   }
 
-  async register(dto: RegisterDto) {
-    const userExists = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+  /** Emails are stored lowercase; lookups are case-insensitive to also match legacy rows. */
+  private normalizeEmail(email: string) {
+    return email.trim().toLowerCase();
+  }
+
+  private findUserByEmail(email: string) {
+    return this.prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      // Oldest organization first, so login always lands on the same one.
+      include: {
+        roles: { orderBy: { organization: { createdAt: 'asc' } } },
+      },
     });
+  }
+
+  async register(dto: RegisterDto) {
+    const email = this.normalizeEmail(dto.email);
+    const userExists = await this.findUserByEmail(email);
 
     if (userExists) {
       throw new BadRequestException('User already exists');
@@ -53,7 +67,7 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           name: dto.name,
-          email: dto.email,
+          email,
           passwordHash: hash,
         },
       });
@@ -73,10 +87,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-      include: { roles: true },
-    });
+    const user = await this.findUserByEmail(this.normalizeEmail(dto.email));
 
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
@@ -137,10 +148,10 @@ export class AuthService {
         throw new BadRequestException('A senha atual está incorreta.');
     }
 
-    if (dto.email && dto.email !== user.email) {
-      const emailInUse = await this.prisma.user.findUnique({
-        where: { email: dto.email },
-      });
+    if (dto.email && dto.email.toLowerCase() !== user.email.toLowerCase()) {
+      const emailInUse = await this.findUserByEmail(
+        this.normalizeEmail(dto.email),
+      );
       if (emailInUse)
         throw new BadRequestException('Este e-mail já está em uso.');
     }
@@ -153,7 +164,7 @@ export class AuthService {
       where: { id: userId },
       data: {
         name: dto.name,
-        email: dto.email,
+        email: dto.email ? this.normalizeEmail(dto.email) : undefined,
         phone: dto.phone,
         document: dto.document,
         avatarUrl: dto.avatarUrl,
@@ -205,9 +216,11 @@ export class AuthService {
     // 1. Busca usuário existente pelo Google ID ou e-mail
     const user = await this.prisma.user.findFirst({
       where: {
-        OR: [{ googleId }, { email }],
+        OR: [{ googleId }, { email: { equals: email, mode: 'insensitive' } }],
       },
-      include: { roles: true },
+      include: {
+        roles: { orderBy: { organization: { createdAt: 'asc' } } },
+      },
     });
 
     // 2. Se for novo usuário, cria dinamicamente usuário + organização pessoal

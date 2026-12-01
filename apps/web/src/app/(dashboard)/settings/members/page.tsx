@@ -35,6 +35,14 @@ const roleColors = {
 
 export default function MembersPage() {
   const activeOrganization = useOrganizationStore((state) => state.activeOrganization)
+  // Prefer the role from the server-provided list: the persisted active org can be stale.
+  const activeRole = useOrganizationStore(
+    (state) =>
+      state.organizations.find((org) => org.id === state.activeOrganization?.id)?.userRole ??
+      state.activeOrganization?.userRole
+  )
+  // The API only lets owners add members, so the action is hidden for everyone else.
+  const canAddMembers = activeRole === "owner"
   const [members, setMembers] = useState<Member[]>([])
 
   const loadMembers = async () => {
@@ -98,6 +106,7 @@ export default function MembersPage() {
           { label: "Membros" },
         ]}
         actions={
+          canAddMembers ? (
           <MemberFormSheet onSubmit={async (data) => {
             if (!activeOrganization) return
             try {
@@ -114,6 +123,7 @@ export default function MembersPage() {
               toast.error("Não foi possível adicionar o membro.")
             }
           }} />
+          ) : undefined
         }
       />
 
