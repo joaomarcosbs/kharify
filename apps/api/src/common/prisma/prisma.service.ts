@@ -24,6 +24,34 @@ export class PrismaService
   }
 
   /**
+   * Runs `fn` with `organizationId` as the active tenant, for code that has no HTTP
+   * request context (e.g. webhooks). Everything reached through `this.rls` inside
+   * `fn` is scoped to that organization.
+   */
+  async runWithOrganization<T>(
+    organizationId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    return this.cls.run(async () => {
+      this.cls.set('organizationId', organizationId);
+      return fn();
+    });
+  }
+
+  /**
+   * Resolves which organization owns a Pluggy item without needing a tenant context.
+   * Backed by a SECURITY DEFINER SQL function, because RLS hides pluggy_items until the
+   * organization is known — and a webhook only knows the item id.
+   */
+  async findPluggyItemOrganization(
+    pluggyItemId: string,
+  ): Promise<string | null> {
+    const rows = await this.$queryRaw<Array<{ org: string | null }>>`
+      SELECT pluggy_item_organization(${pluggyItemId}) AS org`;
+    return rows[0]?.org ?? null;
+  }
+
+  /**
    * Returns a Prisma Client extended with Row Level Security.
    * It uses the organizationId from the current AsyncLocalStorage context.
    */

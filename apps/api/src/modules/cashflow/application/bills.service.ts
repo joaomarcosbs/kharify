@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { markOverdueBills } from './overdue-bills';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { CreateBillDto, UpdateBillDto } from './dto/bill.dto';
 
@@ -30,6 +31,7 @@ export class BillsService {
   }
 
   async findAll(organizationId: string) {
+    await markOverdueBills(this.prisma.rls, organizationId);
     return this.prisma.rls.bill.findMany({
       where: { organizationId },
       orderBy: { dueDate: 'asc' },

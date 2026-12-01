@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Delete, Body, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { PluggyService } from '../../application/pluggy.service';
 import { RegisterPluggyItemDto } from '../../application/dto/pluggy.dto';
 import { OrganizationId } from '../../../../common/decorators/organization.decorator';
@@ -33,8 +41,8 @@ export class PluggyController {
 
   @Public()
   @Post('webhooks')
-  handleWebhook(@Body() payload: any) {
-    return this.pluggyService.handleWebhook(payload);
+  handleWebhook(@Body() payload: any, @Query('token') token?: string) {
+    return this.pluggyService.handleWebhook(payload, token);
   }
 
   @Get('items')

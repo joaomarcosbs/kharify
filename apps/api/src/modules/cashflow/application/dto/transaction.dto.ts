@@ -1,11 +1,17 @@
 import {
   IsEnum,
+  IsInt,
   IsNumber,
   IsDateString,
   IsOptional,
+  IsString,
   IsUUID,
   IsPositive,
+  Max,
+  MaxLength,
+  Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export enum TransactionTypeDto {
   entrada = 'entrada',
@@ -105,4 +111,25 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsEnum(TransactionOriginDto)
   origin?: TransactionOriginDto;
+}
+
+export class ListTransactionsQueryDto {
+  /** Maximum number of rows (newest first). Omit to get everything. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  limit?: number;
+
+  /** Only transactions that leave from or arrive at this account. */
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+
+  /** Case-insensitive text search in the description. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
 }

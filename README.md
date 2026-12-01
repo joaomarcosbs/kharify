@@ -75,7 +75,7 @@ The project does not collect payment data and was made to be installed and opera
 | Database | PostgreSQL 15+ and Prisma 7 |
 | State and forms | Zustand, React Hook Form, Zod |
 | Charts | Recharts |
-| Open Finance | Pluggy API and Pluggy Connect |
+| Open Finance | Pluggy API (Meu Pluggy Item ID) |
 | Reverse proxy | Nginx in Docker Compose |
 
 ## Run the complete stack with Docker
@@ -153,9 +153,11 @@ FRONTEND_URL=http://localhost:3000
 # Optional Google OAuth
 # GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 
-# Optional Pluggy credentials. Without them, the integration uses sandbox behavior.
+# Optional Pluggy / Meu Pluggy credentials. Without them the Pluggy endpoints return a clear
+# error; fake data is only used when PLUGGY_MOCK=true.
 # PLUGGY_CLIENT_ID=
 # PLUGGY_CLIENT_SECRET=
+# PLUGGY_MOCK=false
 ```
 
 Install and start the API:
@@ -206,7 +208,11 @@ To populate a local development database with sample data, run `npm run prisma:s
 | `GOOGLE_CLIENT_ID` | API | No | Enables and verifies Google login on the server |
 | `PLUGGY_CLIENT_ID` | API | No | Enables Pluggy credentials |
 | `PLUGGY_CLIENT_SECRET` | API | No | Enables Pluggy credentials |
+| `PLUGGY_MOCK` | API | No | `true` returns fake sandbox data (no real bank access); never set it in real use |
+| `PLUGGY_WEBHOOK_SECRET` | API | No | Enables `POST /v1/pluggy/webhooks?token=<value>` (needs a public URL); webhooks are off without it |
+| `PLUGGY_REVOKE_ON_DISCONNECT` | API | No | `true` also deletes the item on Pluggy (removing it from meu.pluggy.ai) when disconnecting a bank |
 | `TRUST_PROXY` | API | No | Set to `1` behind a reverse proxy so rate limiting sees the real client IP (set in Docker Compose) |
+| `APP_TIMEZONE` | API | No | Timezone that defines the "current month" in dashboards; defaults to `America/Sao_Paulo` |
 | `NEXT_PUBLIC_API_URL` | Web | Yes | API URL visible to the browser |
 | `INTERNAL_API_URL` | Web | Yes | API URL used by Next.js server actions |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Web | No | Shows the Google login button when configured |

@@ -2,8 +2,11 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
+import { timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { RegisterPluggyItemDto } from './dto/pluggy.dto';
 import {
@@ -12,6 +15,37 @@ import {
   TransactionOrigin,
 } from '@prisma/client';
 import axios from 'axios';
+import {
+  PluggyTransactionLike,
+  bankAccountName,
+  cardAccountFields,
+  cardAccountName,
+  cardTransactionFields,
+  detectCardPaymentIds,
+  resolveAccountName,
+} from '../domain/pluggy-mapping';
+
+const MOCK_API_KEY = 'mock-sandbox-pluggy-key';
+const MAX_PAGES = 40;
+const REQUEST_TIMEOUT_MS = 20000;
+const ITEM_POLL_INTERVAL_MS = 3000;
+const ITEM_POLL_TIMEOUT_MS = 45000;
+
+/** Item statuses meaning "Pluggy is still collecting data from the bank". */
+const ITEM_IN_PROGRESS = [
+  'UPDATING',
+  'LOGIN_IN_PROGRESS',
+  'CREATING',
+  'MERGING',
+];
+
+const ITEM_ERROR_MESSAGES: Record<string, string> = {
+  LOGIN_ERROR:
+    'A Pluggy não conseguiu autenticar no banco. Reconecte a instituição no Meu Pluggy.',
+  WAITING_USER_INPUT:
+    'O banco pediu uma ação sua (ex.: código MFA). Conclua no Meu Pluggy e sincronize de novo.',
+  ERROR: 'A Pluggy reportou um erro ao coletar os dados deste banco.',
+};
 
 @Injectable()
 export class PluggyService {
@@ -20,39 +54,74 @@ export class PluggyService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /** RLS-scoped client when a request context exists; plain client otherwise (webhooks). */
+  private get db(): any {
+    try {
+      return this.prisma.rls;
+    } catch {
+      return this.prisma;
+    }
+  }
+
+  private get mockEnabled(): boolean {
+    return process.env.PLUGGY_MOCK === 'true';
+  }
+
+  private errorMessage(err: any): string {
+    return err?.response?.data?.message || err?.message || 'erro desconhecido';
+  }
+
+  /**
+   * Returns a Pluggy API key. Mock data is only used when PLUGGY_MOCK=true;
+   * otherwise missing/invalid credentials fail loudly instead of faking data.
+   */
   private async getPluggyApiKey(): Promise<string> {
+    if (this.mockEnabled) {
+      this.logger.warn('PLUGGY_MOCK=true: using fake Pluggy data');
+      return MOCK_API_KEY;
+    }
+
     const clientId = process.env.PLUGGY_CLIENT_ID;
     const clientSecret = process.env.PLUGGY_CLIENT_SECRET;
-
     if (!clientId || !clientSecret) {
-      if (process.env.NODE_ENV === 'production') {
-        throw new Error('Pluggy credentials are not configured in production');
-      }
-      this.logger.warn(
-        'Using mock sandbox Pluggy API key because credentials are not set',
+      throw new BadRequestException(
+        'Credenciais da Pluggy não configuradas. Defina PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET (ou PLUGGY_MOCK=true para dados de teste).',
       );
-      return 'mock-sandbox-pluggy-key';
     }
 
     try {
-      const response = await axios.post(`${this.baseUrl}/auth`, {
-        clientId,
-        clientSecret,
-      });
+      const response = await axios.post(
+        `${this.baseUrl}/auth`,
+        { clientId, clientSecret },
+        { timeout: REQUEST_TIMEOUT_MS },
+      );
       return response.data.apiKey;
     } catch (err: any) {
-      this.logger.error(`Failed to obtain Pluggy API Key: ${err.message}`);
-      if (process.env.NODE_ENV === 'production') {
-        throw new BadRequestException('Failed to obtain Pluggy API Key');
-      }
-      return 'mock-sandbox-pluggy-key';
+      this.logger.error(
+        `Failed to obtain Pluggy API key: ${this.errorMessage(err)}`,
+      );
+      throw new BadRequestException(
+        `Falha ao autenticar na Pluggy (verifique PLUGGY_CLIENT_ID/SECRET): ${this.errorMessage(err)}`,
+      );
     }
+  }
+
+  private pluggyGet<T = any>(
+    apiKey: string,
+    path: string,
+    params?: Record<string, any>,
+  ) {
+    return axios.get<T>(`${this.baseUrl}${path}`, {
+      headers: { 'X-API-KEY': apiKey },
+      params,
+      timeout: REQUEST_TIMEOUT_MS,
+    });
   }
 
   async createConnectToken(organizationId: string) {
     const apiKey = await this.getPluggyApiKey();
 
-    if (apiKey === 'mock-sandbox-pluggy-key') {
+    if (apiKey === MOCK_API_KEY) {
       return {
         accessToken: `mock-connect-token-${organizationId}-${Date.now()}`,
         sandbox: true,
@@ -63,77 +132,179 @@ export class PluggyService {
       const response = await axios.post(
         `${this.baseUrl}/connect_token`,
         { clientUserId: organizationId },
-        { headers: { 'X-API-KEY': apiKey } },
+        { headers: { 'X-API-KEY': apiKey }, timeout: REQUEST_TIMEOUT_MS },
       );
       return response.data;
     } catch (err: any) {
       throw new BadRequestException(
-        `Pluggy connect token generation failed: ${err.message}`,
+        `Pluggy connect token generation failed: ${this.errorMessage(err)}`,
       );
     }
   }
 
   async registerItem(organizationId: string, dto: RegisterPluggyItemDto) {
-    let connectorId = dto.connectorId;
-    let connectorName = dto.connectorName;
-
     const apiKey = await this.getPluggyApiKey();
 
-    if (
-      (!connectorId || !connectorName) &&
-      apiKey !== 'mock-sandbox-pluggy-key'
-    ) {
+    let connectorId = dto.connectorId;
+    let connectorName = dto.connectorName;
+    let status = 'UPDATED';
+
+    if (apiKey !== MOCK_API_KEY) {
+      // The item must exist in the Pluggy account tied to our credentials.
       try {
-        const resp = await axios.get(`${this.baseUrl}/items/${dto.itemId}`, {
-          headers: { 'X-API-KEY': apiKey },
-        });
+        const resp = await this.pluggyGet(
+          apiKey,
+          `/items/${encodeURIComponent(dto.itemId)}`,
+        );
         connectorId = resp.data?.connector?.id ?? connectorId;
         connectorName = resp.data?.connector?.name ?? connectorName;
+        status = resp.data?.status ?? status;
       } catch (err: any) {
-        this.logger.warn(
-          `Could not fetch connector metadata from Pluggy: ${err.message}`,
+        const code = err?.response?.status;
+        if (code === 404 || code === 400) {
+          throw new BadRequestException(
+            'Item ID não encontrado. Confira o ID no Meu Pluggy e se as credenciais pertencem à mesma conta.',
+          );
+        }
+        throw new BadRequestException(
+          `Não foi possível consultar a Pluggy: ${this.errorMessage(err)}`,
         );
       }
     }
 
-    if (!connectorName) {
-      connectorName = 'Banco Conectado (Open Finance)';
-      connectorId = connectorId || 1;
-    }
+    connectorName = connectorName || 'Banco Conectado (Open Finance)';
+    connectorId = connectorId || 0;
 
-    const item = await this.prisma.rls.pluggyItem.upsert({
+    const existing = await this.db.pluggyItem.findUnique({
       where: { pluggyItemId: dto.itemId },
-      create: {
-        organizationId,
-        pluggyItemId: dto.itemId,
-        connectorId: connectorId || 0,
-        connectorName: connectorName,
-        status: 'UPDATED',
-        lastSyncedAt: new Date(),
-      },
-      update: {
-        organizationId,
-        connectorId: connectorId || 0,
-        connectorName: connectorName,
-        status: 'UPDATED',
-        lastSyncedAt: new Date(),
-      },
     });
-
-    // Run initial sync
-    try {
-      await this.syncItem(organizationId, dto.itemId);
-    } catch (err: any) {
-      this.logger.warn(
-        `Initial sync failed for item ${dto.itemId}: ${err.message}`,
+    if (existing && existing.organizationId !== organizationId) {
+      throw new ConflictException(
+        'Este Item ID já está vinculado a outra organização.',
       );
     }
 
-    return item;
+    const item = existing
+      ? await this.db.pluggyItem.update({
+          where: { id: existing.id },
+          data: { connectorId, connectorName, status },
+        })
+      : await this.db.pluggyItem.create({
+          data: {
+            organizationId,
+            pluggyItemId: dto.itemId,
+            connectorId,
+            connectorName,
+            status,
+          },
+        });
+
+    // Errors propagate so the user sees why; the item stays listed and can be re-synced.
+    const sync = await this.syncItem(organizationId, dto.itemId);
+    return { ...item, sync };
+  }
+
+  /** Polls the Pluggy item until it stops updating; throws if it ended in an error state. */
+  private async waitForItemReady(apiKey: string, pluggyItemId: string) {
+    const deadline = Date.now() + ITEM_POLL_TIMEOUT_MS;
+
+    for (;;) {
+      const resp = await this.pluggyGet(
+        apiKey,
+        `/items/${encodeURIComponent(pluggyItemId)}`,
+      );
+      const data = resp.data;
+      const status: string = data?.status;
+
+      if (!ITEM_IN_PROGRESS.includes(status)) {
+        if (ITEM_ERROR_MESSAGES[status]) {
+          const detail = data?.error?.message ? ` (${data.error.message})` : '';
+          const e: any = new BadRequestException(
+            ITEM_ERROR_MESSAGES[status] + detail,
+          );
+          e.pluggyStatus = status;
+          throw e;
+        }
+        return data;
+      }
+
+      if (Date.now() >= deadline) {
+        const e: any = new BadRequestException(
+          'A Pluggy ainda está coletando os dados do banco. Tente sincronizar novamente em alguns minutos.',
+        );
+        e.pluggyStatus = 'UPDATING';
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, ITEM_POLL_INTERVAL_MS));
+    }
+  }
+
+  /**
+   * Lists every transaction of an account with Pluggy's v2 cursor pagination
+   * (GET /transactions is deprecated). `next` is a ready-to-use query string that
+   * already contains accountId, and is null on the last page.
+   */
+  private async fetchAllTransactions(
+    apiKey: string,
+    accountId: string,
+  ): Promise<any[]> {
+    const all: any[] = [];
+    let path: string | null =
+      `/v2/transactions?accountId=${encodeURIComponent(accountId)}`;
+
+    for (let page = 0; path && page < MAX_PAGES; page++) {
+      const resp = await this.pluggyGet(apiKey, path);
+      const results = resp.data?.results ?? [];
+      all.push(...results);
+
+      const next: unknown = resp.data?.next;
+      path =
+        typeof next === 'string' && next ? `/v2/transactions${next}` : null;
+    }
+    return all;
+  }
+
+  private mapAccountType(pAcc: any): AccountType {
+    if (pAcc.type === 'CREDIT' || pAcc.subtype === 'CREDIT_CARD')
+      return AccountType.cartao;
+    return AccountType.conta;
+  }
+
+  /** Net effect of an account's transactions, mirroring AccountsService balance math. */
+  private async netTransactions(
+    accountId: string,
+    organizationId: string,
+  ): Promise<number> {
+    const db = this.db;
+    const sum = async (where: any) =>
+      Number(
+        (await db.transaction.aggregate({ where, _sum: { amount: true } }))._sum
+          .amount ?? 0,
+      );
+
+    const incomes = await sum({
+      accountId,
+      organizationId,
+      isPending: false,
+      type: 'entrada',
+    });
+    const expenses = await sum({
+      accountId,
+      organizationId,
+      isPending: false,
+      type: { in: ['saida', 'transferencia'] },
+    });
+    const transfersIn = await sum({
+      accountIdDest: accountId,
+      organizationId,
+      isPending: false,
+      type: 'transferencia',
+    });
+    return incomes - expenses + transfersIn;
   }
 
   async syncItem(organizationId: string, pluggyItemId: string) {
-    const item = await this.prisma.rls.pluggyItem.findFirst({
+    const item = await this.db.pluggyItem.findFirst({
       where: { pluggyItemId, organizationId },
     });
 
@@ -143,109 +314,191 @@ export class PluggyService {
 
     const apiKey = await this.getPluggyApiKey();
 
-    if (apiKey === 'mock-sandbox-pluggy-key') {
+    if (apiKey === MOCK_API_KEY) {
       return this.syncMockSandboxItem(organizationId, item);
     }
 
     try {
-      // 1. Fetch normalized accounts from Pluggy
-      const accountsResp = await axios.get(
-        `${this.baseUrl}/accounts?itemId=${pluggyItemId}`,
-        {
-          headers: { 'X-API-KEY': apiKey },
-        },
-      );
+      const pluggyItem = await this.waitForItemReady(apiKey, pluggyItemId);
 
+      const accountsResp = await this.pluggyGet(apiKey, '/accounts', {
+        itemId: pluggyItemId,
+      });
       const rawAccounts = accountsResp.data?.results ?? accountsResp.data;
-      const pluggyAccounts = Array.isArray(rawAccounts) ? rawAccounts : [];
+      const pluggyAccounts: any[] = Array.isArray(rawAccounts)
+        ? rawAccounts
+        : [];
       let totalTransactionsSynced = 0;
 
+      // Phase 1: fetch every account's transactions first, so invoice payments can be
+      // matched across accounts (card credit <-> bank debit).
+      const transactionsByAccount = new Map<string, PluggyTransactionLike[]>();
       for (const pAcc of pluggyAccounts) {
-        // Map account type
-        let accountType: AccountType = AccountType.conta;
-        if (pAcc.type === 'CREDIT' || pAcc.subtype === 'CREDIT_CARD') {
-          accountType = AccountType.cartao;
-        } else if (pAcc.subtype === 'INVESTMENT') {
-          accountType = AccountType.corretora;
-        }
+        transactionsByAccount.set(
+          pAcc.id,
+          await this.fetchAllTransactions(apiKey, pAcc.id),
+        );
+      }
+      const cardPaymentIds = detectCardPaymentIds(
+        pluggyAccounts.map((account) => ({
+          account,
+          transactions: transactionsByAccount.get(account.id) ?? [],
+        })),
+      );
 
-        // Upsert account in Kharify
-        let localAccount = await this.prisma.rls.account.findFirst({
-          where: { pluggyAccountId: pAcc.id },
+      // Phase 2: write accounts and transactions.
+      for (const pAcc of pluggyAccounts) {
+        const accountType = this.mapAccountType(pAcc);
+        const isCard = accountType === AccountType.cartao;
+        const desiredName = isCard
+          ? cardAccountName(pAcc)
+          : bankAccountName(pAcc, item.connectorName);
+        const cardFields = isCard ? cardAccountFields(pAcc) : {};
+
+        let localAccount = await this.db.account.findFirst({
+          where: { pluggyAccountId: pAcc.id, organizationId },
         });
 
-        const accountName =
-          pAcc.name || `${item.connectorName} ${pAcc.number || ''}`.trim();
-
         if (!localAccount) {
-          localAccount = await this.prisma.rls.account.create({
+          localAccount = await this.db.account.create({
             data: {
               organizationId,
-              name: accountName,
+              name: desiredName,
               type: accountType,
-              initialBalance: pAcc.balance != null ? Number(pAcc.balance) : 0,
+              initialBalance: 0,
               initialBalanceDate: new Date(),
               pluggyAccountId: pAcc.id,
-              pluggyItemId: pluggyItemId,
+              pluggyItemId,
+              ...cardFields,
             },
           });
         } else {
-          localAccount = await this.prisma.rls.account.update({
+          localAccount = await this.db.account.update({
             where: { id: localAccount.id },
             data: {
-              pluggyItemId: pluggyItemId,
-              name: accountName,
+              pluggyItemId,
+              // Never overwrite a name the user edited.
+              name: resolveAccountName(localAccount.name, pAcc, desiredName),
+              ...cardFields,
             },
           });
         }
 
-        // 2. Fetch normalized transactions for this account
-        const txResp = await axios.get(
-          `${this.baseUrl}/transactions?accountId=${pAcc.id}&pageSize=500`,
-          { headers: { 'X-API-KEY': apiKey } },
-        );
+        // Pending transactions are kept (so the open card invoice is visible) but flagged:
+        // balances and reports ignore them until the bank posts them.
+        const all = transactionsByAccount.get(pAcc.id) ?? [];
+        const pendingIds = all
+          .filter((t) => t.status === 'PENDING')
+          .map((t) => t.id);
 
-        const rawTx = txResp.data?.results ?? txResp.data;
-        const pluggyTransactions = Array.isArray(rawTx) ? rawTx : [];
+        // A row that is no longer pending (posted under a new id, or cancelled) goes away.
+        await this.db.transaction.deleteMany({
+          where: {
+            organizationId,
+            accountId: localAccount.id,
+            origin: TransactionOrigin.open_finance,
+            isPending: true,
+            pluggyTransactionId: { notIn: pendingIds },
+          },
+        });
 
-        for (const pTx of pluggyTransactions) {
-          // Check for existing transaction using unique pluggyTransactionId
-          const existingTx = await this.prisma.rls.transaction.findFirst({
-            where: { pluggyTransactionId: pTx.id },
+        const fieldsFor = (pTx: PluggyTransactionLike) => ({
+          isCardPayment: cardPaymentIds.has(pTx.id),
+          isPending: pTx.status === 'PENDING',
+          ...(isCard
+            ? cardTransactionFields(pTx)
+            : {
+                invoiceMonth: null,
+                installmentNumber: null,
+                installmentTotal: null,
+              }),
+        });
+
+        if (all.length > 0) {
+          const result = await this.db.transaction.createMany({
+            data: all.map((pTx) => ({
+              organizationId,
+              accountId: localAccount.id,
+              type:
+                pTx.type === 'DEBIT'
+                  ? TransactionType.saida
+                  : TransactionType.entrada,
+              amount: Math.abs(Number(pTx.amount || 0)),
+              date: pTx.date ? new Date(pTx.date) : new Date(),
+              description:
+                pTx.description ||
+                pTx.descriptionRaw ||
+                'Transação Open Finance',
+              origin: TransactionOrigin.open_finance,
+              pluggyTransactionId: pTx.id,
+              ...fieldsFor(pTx),
+            })),
+            skipDuplicates: true,
           });
+          totalTransactionsSynced += result.count;
 
-          const txType: TransactionType =
-            pTx.type === 'DEBIT'
-              ? TransactionType.saida
-              : TransactionType.entrada;
-          const txAmount = Math.abs(Number(pTx.amount || 0));
-          const txDate = pTx.date ? new Date(pTx.date) : new Date();
-          const txDesc =
-            pTx.description || pTx.rawDescription || 'Transação Open Finance';
-
-          if (!existingTx) {
-            await this.prisma.rls.transaction.create({
-              data: {
-                organizationId,
-                accountId: localAccount.id,
-                type: txType,
-                amount: txAmount,
-                date: txDate,
-                description: txDesc,
-                origin: TransactionOrigin.open_finance,
-                pluggyTransactionId: pTx.id,
-              },
-            });
-            totalTransactionsSynced++;
+          // Rows imported by an earlier version lack the invoice/payment data: fill them in.
+          const existing = await this.db.transaction.findMany({
+            where: {
+              organizationId,
+              accountId: localAccount.id,
+              pluggyTransactionId: { in: all.map((t) => t.id) },
+            },
+            select: {
+              id: true,
+              pluggyTransactionId: true,
+              invoiceMonth: true,
+              installmentNumber: true,
+              installmentTotal: true,
+              isCardPayment: true,
+              isPending: true,
+            },
+          });
+          const byPluggyId = new Map(all.map((t) => [t.id, t] as const));
+          for (const row of existing) {
+            const pTx = row.pluggyTransactionId
+              ? byPluggyId.get(row.pluggyTransactionId)
+              : undefined;
+            if (!pTx) continue;
+            const desired = fieldsFor(pTx);
+            const changed =
+              row.invoiceMonth !== desired.invoiceMonth ||
+              row.installmentNumber !== desired.installmentNumber ||
+              row.installmentTotal !== desired.installmentTotal ||
+              row.isCardPayment !== desired.isCardPayment ||
+              row.isPending !== desired.isPending;
+            if (changed) {
+              await this.db.transaction.update({
+                where: { id: row.id },
+                data: desired,
+              });
+            }
           }
+        }
+
+        // Reconcile: pick initialBalance so that (initial + transactions) equals the
+        // bank's current balance. Credit cards report the amount owed, so it is negated.
+        if (pAcc.balance != null) {
+          const bankBalance = Number(pAcc.balance);
+          const target = isCard ? -bankBalance : bankBalance;
+          const net = await this.netTransactions(
+            localAccount.id,
+            organizationId,
+          );
+          await this.db.account.update({
+            where: { id: localAccount.id },
+            data: {
+              initialBalance: Math.round((target - net) * 100) / 100,
+            },
+          });
         }
       }
 
-      // Update item status and timestamp
-      await this.prisma.rls.pluggyItem.update({
+      await this.db.pluggyItem.update({
         where: { id: item.id },
         data: {
-          status: 'UPDATED',
+          status: pluggyItem?.status || 'UPDATED',
+          connectorName: pluggyItem?.connector?.name ?? item.connectorName,
           lastSyncedAt: new Date(),
         },
       });
@@ -256,13 +509,15 @@ export class PluggyService {
         syncedTransactions: totalTransactionsSynced,
       };
     } catch (err: any) {
-      this.logger.error(`Pluggy sync failed: ${err.message}`);
-      await this.prisma.rls.pluggyItem.update({
+      const message = this.errorMessage(err);
+      this.logger.error(`Pluggy sync failed: ${message}`);
+      await this.db.pluggyItem.update({
         where: { id: item.id },
-        data: { status: 'SYNC_ERROR' },
+        data: { status: err?.pluggyStatus || 'SYNC_ERROR' },
       });
+      if (err instanceof BadRequestException) throw err;
       throw new BadRequestException(
-        `Failed to sync Pluggy data: ${err.message}`,
+        `Falha ao sincronizar dados da Pluggy: ${message}`,
       );
     }
   }
@@ -270,12 +525,12 @@ export class PluggyService {
   private async syncMockSandboxItem(organizationId: string, item: any) {
     const mockAccountId = `mock-acc-${item.pluggyItemId}`;
 
-    let localAccount = await this.prisma.rls.account.findFirst({
-      where: { pluggyAccountId: mockAccountId },
+    let localAccount = await this.db.account.findFirst({
+      where: { pluggyAccountId: mockAccountId, organizationId },
     });
 
     if (!localAccount) {
-      localAccount = await this.prisma.rls.account.create({
+      localAccount = await this.db.account.create({
         data: {
           organizationId,
           name: `${item.connectorName} Conta Corrente`,
@@ -312,47 +567,35 @@ export class PluggyService {
       },
     ];
 
-    let createdCount = 0;
-    for (const mockTx of mockTransactions) {
-      const exists = await this.prisma.rls.transaction.findFirst({
-        where: { pluggyTransactionId: mockTx.id },
-      });
+    const result = await this.db.transaction.createMany({
+      data: mockTransactions.map((tx) => ({
+        organizationId,
+        accountId: localAccount.id,
+        type: tx.type,
+        amount: tx.amount,
+        date: tx.date,
+        description: tx.description,
+        origin: TransactionOrigin.open_finance,
+        pluggyTransactionId: tx.id,
+      })),
+      skipDuplicates: true,
+    });
 
-      if (!exists) {
-        await this.prisma.rls.transaction.create({
-          data: {
-            organizationId,
-            accountId: localAccount.id,
-            type: mockTx.type,
-            amount: mockTx.amount,
-            date: mockTx.date,
-            description: mockTx.description,
-            origin: TransactionOrigin.open_finance,
-            pluggyTransactionId: mockTx.id,
-          },
-        });
-        createdCount++;
-      }
-    }
-
-    await this.prisma.rls.pluggyItem.update({
+    await this.db.pluggyItem.update({
       where: { id: item.id },
-      data: {
-        status: 'UPDATED',
-        lastSyncedAt: new Date(),
-      },
+      data: { status: 'UPDATED', lastSyncedAt: new Date() },
     });
 
     return {
       success: true,
       syncedAccounts: 1,
-      syncedTransactions: createdCount,
+      syncedTransactions: result.count,
       sandbox: true,
     };
   }
 
   async syncItemById(organizationId: string, id: string) {
-    const item = await this.prisma.rls.pluggyItem.findFirst({
+    const item = await this.db.pluggyItem.findFirst({
       where: { id, organizationId },
     });
 
@@ -363,43 +606,67 @@ export class PluggyService {
     return this.syncItem(organizationId, item.pluggyItemId);
   }
 
-  async handleWebhook(payload: any) {
-    const { event, itemId, data } = payload;
+  /**
+   * Webhooks are disabled unless PLUGGY_WEBHOOK_SECRET is set; the caller must then
+   * send the same value as ?token=... in the webhook URL registered on Pluggy.
+   */
+  private assertWebhookToken(token?: string) {
+    const secret = process.env.PLUGGY_WEBHOOK_SECRET;
+    if (!secret) throw new ForbiddenException('Webhook disabled');
+
+    const a = Buffer.from(token ?? '');
+    const b = Buffer.from(secret);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new ForbiddenException('Invalid webhook token');
+    }
+  }
+
+  async handleWebhook(payload: any, token?: string) {
+    this.assertWebhookToken(token);
+
+    const { event, itemId } = payload ?? {};
     if (!itemId)
       return { success: true, message: 'Ignored payload without itemId' };
 
-    const existingItem = await this.prisma.rls.pluggyItem.findUnique({
-      where: { pluggyItemId: itemId },
-    });
+    // RLS hides pluggy_items until the tenant is known, so resolve the owner first.
+    const organizationId = await this.prisma.findPluggyItemOrganization(itemId);
 
-    if (existingItem) {
-      await this.prisma.rls.pluggyItem.update({
-        where: { id: existingItem.id },
-        data: {
-          status: data?.status || 'UPDATED',
-          lastSyncedAt: new Date(),
-        },
-      });
-
-      // Auto-sync when transactions or items are updated
-      if (
-        event === 'transactions/created' ||
-        event === 'item/updated' ||
-        event === 'item/created'
-      ) {
-        this.syncItem(existingItem.organizationId, itemId).catch((err) => {
-          this.logger.error(
-            `Webhook auto-sync failed for item ${itemId}: ${err.message}`,
-          );
+    if (organizationId) {
+      await this.prisma.runWithOrganization(organizationId, async () => {
+        const existingItem = await this.db.pluggyItem.findFirst({
+          where: { pluggyItemId: itemId, organizationId },
         });
-      }
+        if (!existingItem) return;
+
+        if (event === 'item/error') {
+          await this.db.pluggyItem.update({
+            where: { id: existingItem.id },
+            data: { status: 'ERROR' },
+          });
+        } else if (
+          event === 'transactions/created' ||
+          event === 'item/updated' ||
+          event === 'item/created'
+        ) {
+          // Fire-and-forget, but inside the same tenant context.
+          this.prisma
+            .runWithOrganization(organizationId, () =>
+              this.syncItem(organizationId, itemId),
+            )
+            .catch((err) => {
+              this.logger.error(
+                `Webhook auto-sync failed for item ${itemId}: ${err.message}`,
+              );
+            });
+        }
+      });
     }
 
     return { success: true, event, itemId };
   }
 
   async getItems(organizationId: string) {
-    return this.prisma.rls.pluggyItem.findMany({
+    return this.db.pluggyItem.findMany({
       where: { organizationId },
       include: {
         accounts: true,
@@ -409,7 +676,7 @@ export class PluggyService {
   }
 
   async deleteItem(organizationId: string, id: string) {
-    const item = await this.prisma.rls.pluggyItem.findFirst({
+    const item = await this.db.pluggyItem.findFirst({
       where: { id, organizationId },
     });
 
@@ -417,28 +684,31 @@ export class PluggyService {
       throw new NotFoundException('Pluggy bank connection item not found');
     }
 
-    // Call Pluggy API DELETE /items/{id} to revoke bank credentials on Pluggy server
-    const apiKey = await this.getPluggyApiKey();
-    if (apiKey !== 'mock-sandbox-pluggy-key') {
+    // With Meu Pluggy, deleting the item remotely also removes it from the user's
+    // meu.pluggy.ai portal, so that only happens when explicitly enabled.
+    if (
+      process.env.PLUGGY_REVOKE_ON_DISCONNECT === 'true' &&
+      !this.mockEnabled
+    ) {
       try {
+        const apiKey = await this.getPluggyApiKey();
         await axios.delete(`${this.baseUrl}/items/${item.pluggyItemId}`, {
           headers: { 'X-API-KEY': apiKey },
+          timeout: REQUEST_TIMEOUT_MS,
         });
       } catch (err: any) {
         this.logger.warn(
-          `Pluggy API item deletion returned warning: ${err.message}`,
+          `Pluggy API item deletion returned warning: ${this.errorMessage(err)}`,
         );
       }
     }
 
-    // Unlink any accounts linked to this pluggyItemId
-    await this.prisma.rls.account.updateMany({
-      where: { pluggyItemId: item.pluggyItemId },
+    await this.db.account.updateMany({
+      where: { pluggyItemId: item.pluggyItemId, organizationId },
       data: { pluggyItemId: null },
     });
 
-    // Delete local database item
-    await this.prisma.rls.pluggyItem.delete({
+    await this.db.pluggyItem.delete({
       where: { id: item.id },
     });
 

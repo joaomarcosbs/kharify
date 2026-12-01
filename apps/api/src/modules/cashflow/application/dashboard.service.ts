@@ -1,135 +1,84 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { monthRange } from '../../../common/utils/month-range';
+import { computeHealthScore } from '../domain/health-score';
+import { computeAccountBalances } from './account-balances';
+import { markOverdueBills } from './overdue-bills';
+import { computeDebtBalances } from '../../debt/application/debt-balances';
 
+/**
+ * Reporting rules:
+ *  - Income = `entrada`, expense = `saida`. Transfers between own accounts are neither.
+ *  - Account balances still include transfers (out of the source, into the destination).
+ */
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getSummary(organizationId: string) {
-    const now = new Date();
-    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const lastDayOfMonth = new Date(
-      now.getFullYear(),
-      now.getMonth() + 1,
-      0,
-      23,
-      59,
-      59,
-    );
+    const db = this.prisma.rls;
+    const { start, end } = monthRange(0);
 
-    // 1. Accounts total balance
-    const accounts = await this.prisma.rls.account.findMany({
-      where: { organizationId },
-    });
-
+    // 1. Total balance (grouped queries shared with the accounts list).
+    const accounts = await db.account.findMany({ where: { organizationId } });
+    const balances = await computeAccountBalances(db, organizationId, accounts);
     let totalBalance = 0;
-    for (const acc of accounts) {
-      const initial = Number(acc.initialBalance);
-      const incomes = await this.prisma.rls.transaction.aggregate({
-        where: { accountId: acc.id, organizationId, type: 'entrada' },
-        _sum: { amount: true },
-      });
-      const expenses = await this.prisma.rls.transaction.aggregate({
+    for (const value of balances.values()) totalBalance += value;
+
+    // 2. Current month income and expense (transfers excluded).
+    const [monthlyIncomeAgg, monthlyExpenseAgg] = await Promise.all([
+      db.transaction.aggregate({
         where: {
-          accountId: acc.id,
           organizationId,
-          type: { in: ['saida', 'transferencia'] },
+          isCardPayment: false,
+          isPending: false,
+          type: 'entrada',
+          date: { gte: start, lt: end },
         },
         _sum: { amount: true },
-      });
-      const transfersIn = await this.prisma.rls.transaction.aggregate({
-        where: { accountIdDest: acc.id, organizationId, type: 'transferencia' },
+      }),
+      db.transaction.aggregate({
+        where: {
+          organizationId,
+          isCardPayment: false,
+          isPending: false,
+          type: 'saida',
+          date: { gte: start, lt: end },
+        },
         _sum: { amount: true },
-      });
-
-      totalBalance +=
-        initial +
-        Number(incomes._sum.amount || 0) +
-        Number(transfersIn._sum.amount || 0) -
-        Number(expenses._sum.amount || 0);
-    }
-
-    // 2. Current month incomes & expenses
-    const monthlyIncomeAgg = await this.prisma.rls.transaction.aggregate({
-      where: {
-        organizationId,
-        type: 'entrada',
-        date: { gte: firstDayOfMonth, lte: lastDayOfMonth },
-      },
-      _sum: { amount: true },
-    });
+      }),
+    ]);
     const monthlyIncome = Number(monthlyIncomeAgg._sum.amount || 0);
-
-    const monthlyExpenseAgg = await this.prisma.rls.transaction.aggregate({
-      where: {
-        organizationId,
-        type: { in: ['saida', 'transferencia'] },
-        date: { gte: firstDayOfMonth, lte: lastDayOfMonth },
-      },
-      _sum: { amount: true },
-    });
     const monthlyExpense = Number(monthlyExpenseAgg._sum.amount || 0);
 
-    // 3. Pending bills
-    const pendingBills = await this.prisma.rls.bill.findMany({
+    // 3. Pending bills (open bills past their due date are marked overdue first)
+    await markOverdueBills(db, organizationId);
+    const pendingBills = await db.bill.findMany({
       where: {
         organizationId,
         status: { in: ['aberta', 'atrasada', 'parcial'] },
       },
     });
-
     const pendingBillsTotal = pendingBills.reduce(
       (sum, b) => sum + Number(b.amount),
       0,
     );
     const pendingBillsCount = pendingBills.length;
 
-    // 4. Debt balances
-    const debts = await this.prisma.rls.debt.findMany({
+    // 4. Debt balances (payments replayed with interest, one query for all debts)
+    const debts = await db.debt.findMany({
       where: { organizationId, status: 'ativa' },
     });
-
+    const debtBalances = await computeDebtBalances(db, organizationId, debts);
     let totalDebtBalance = 0;
-    for (const debt of debts) {
-      const orig = Number(debt.originalAmount);
-      const paidAgg = await this.prisma.rls.transaction.aggregate({
-        where: { debtId: debt.id, organizationId },
-        _sum: { amount: true },
-      });
-      const paid = Number(paidAgg._sum.amount || 0);
-      totalDebtBalance += Math.max(0, orig - paid);
-    }
+    for (const balance of debtBalances.values()) totalDebtBalance += balance;
 
-    // 5. Kharify Health Score calculation (0 - 100)
-    // The score is composed only from the financial data calculated above.
-    const clamp = (value: number) => Math.min(1, Math.max(0, value));
-    const hasFinancialData =
-      totalBalance !== 0 ||
-      monthlyIncome !== 0 ||
-      monthlyExpense !== 0 ||
-      totalDebtBalance !== 0;
-
-    let healthScore = 0;
-    if (hasFinancialData) {
-      const savingsScore =
-        monthlyIncome > 0
-          ? clamp((monthlyIncome - monthlyExpense) / monthlyIncome) * 40
-          : 0;
-      const reserveScore =
-        monthlyExpense > 0
-          ? clamp(totalBalance / (monthlyExpense * 6)) * 30
-          : totalBalance > 0
-            ? 30
-            : 0;
-      const debtScore =
-        monthlyIncome > 0
-          ? (1 - clamp(totalDebtBalance / (monthlyIncome * 12))) * 30
-          : totalDebtBalance === 0
-            ? 30
-            : 0;
-
-      healthScore = Math.round(savingsScore + reserveScore + debtScore);
-    }
+    const healthScore = computeHealthScore({
+      monthlyIncome,
+      monthlyExpense,
+      totalBalance,
+      totalDebtBalance,
+    });
 
     return {
       totalBalance,
@@ -143,100 +92,102 @@ export class DashboardService {
   }
 
   async getCashflowMonthly(organizationId: string) {
-    const months: Array<{ month: string; income: number; expense: number }> =
-      [];
-    const now = new Date();
+    const ranges = [5, 4, 3, 2, 1, 0].map((n) => monthRange(n));
+    const from = ranges[0].start;
+    const to = ranges[ranges.length - 1].end;
 
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const start = new Date(d.getFullYear(), d.getMonth(), 1);
-      const end = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59);
+    // One query for the whole window, bucketed by month below.
+    const rows = await this.prisma.rls.transaction.groupBy({
+      by: ['date', 'type'],
+      where: {
+        organizationId,
+        isCardPayment: false,
+        isPending: false,
+        type: { in: ['entrada', 'saida'] },
+        date: { gte: from, lt: to },
+      },
+      _sum: { amount: true },
+    });
 
-      const incomesAgg = await this.prisma.rls.transaction.aggregate({
-        where: {
-          organizationId,
-          type: 'entrada',
-          date: { gte: start, lte: end },
-        },
-        _sum: { amount: true },
-      });
-
-      const expensesAgg = await this.prisma.rls.transaction.aggregate({
-        where: {
-          organizationId,
-          type: { in: ['saida', 'transferencia'] },
-          date: { gte: start, lte: end },
-        },
-        _sum: { amount: true },
-      });
-
-      const monthName = d.toLocaleString('pt-BR', {
-        month: 'short',
-        year: '2-digit',
-      });
-
-      months.push({
-        month: monthName,
-        income: Number(incomesAgg._sum.amount || 0),
-        expense: Number(expensesAgg._sum.amount || 0),
-      });
-    }
-
-    return months;
+    return ranges.map(({ start, end, label }) => {
+      let income = 0;
+      let expense = 0;
+      for (const r of rows) {
+        if (r.date >= start && r.date < end) {
+          const value = Number(r._sum.amount ?? 0);
+          if (r.type === 'entrada') income += value;
+          else expense += value;
+        }
+      }
+      return { month: label, income, expense };
+    });
   }
 
   async getCategoryBreakdown(organizationId: string) {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    const db = this.prisma.rls;
+    const { start, end } = monthRange(0);
 
-    const transactions = await this.prisma.rls.transaction.findMany({
+    const rows = await db.transaction.groupBy({
+      by: ['categoryId'],
       where: {
         organizationId,
+        isCardPayment: false,
+        isPending: false,
         type: 'saida',
-        date: { gte: start, lte: end },
+        date: { gte: start, lt: end },
       },
-      include: {
-        category: true,
-      },
+      _sum: { amount: true },
     });
 
-    const categoryMap = new Map<
-      string,
-      { id: string; name: string; amount: number }
-    >();
+    const ids = rows
+      .map((r) => r.categoryId)
+      .filter((id): id is string => !!id);
+    const categories = ids.length
+      ? await db.category.findMany({
+          where: { organizationId, id: { in: ids } },
+        })
+      : [];
+    const names = new Map(categories.map((c) => [c.id, c.name]));
 
-    for (const t of transactions) {
-      const catName = t.category?.name || 'Sem Categoria';
-      const catId = t.categoryId || 'uncategorized';
-      const existing = categoryMap.get(catId) || {
-        id: catId,
-        name: catName,
-        amount: 0,
-      };
-      existing.amount += Number(t.amount);
-      categoryMap.set(catId, existing);
-    }
-
-    return Array.from(categoryMap.values()).sort((a, b) => b.amount - a.amount);
+    return rows
+      .map((r) => ({
+        id: r.categoryId || 'uncategorized',
+        name: (r.categoryId && names.get(r.categoryId)) || 'Sem Categoria',
+        amount: Number(r._sum.amount ?? 0),
+      }))
+      .sort((a, b) => b.amount - a.amount);
   }
 
   async getCostCenterBreakdown(organizationId: string) {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    const db = this.prisma.rls;
+    const { start, end } = monthRange(0);
 
-    const transactions = await this.prisma.rls.transaction.findMany({
+    const rows = await db.transaction.groupBy({
+      by: ['costCenterId', 'type'],
       where: {
         organizationId,
-        date: { gte: start, lte: end },
+        isCardPayment: false,
+        isPending: false,
+        type: { in: ['entrada', 'saida'] },
+        date: { gte: start, lt: end },
       },
-      include: {
-        costCenter: true,
-      },
+      _sum: { amount: true },
     });
 
-    const costCenterMap = new Map<
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.costCenterId).filter((id): id is string => !!id),
+      ),
+    ];
+    const centers: Array<{ id: string; name: string; type: string }> =
+      ids.length
+        ? await db.costCenter.findMany({
+            where: { organizationId, id: { in: ids } },
+          })
+        : [];
+    const byId = new Map(centers.map((c) => [c.id, c] as const));
+
+    const result = new Map<
       string,
       {
         id: string;
@@ -246,27 +197,21 @@ export class DashboardService {
         expense: number;
       }
     >();
-
-    for (const t of transactions) {
-      const ccName = t.costCenter?.name || 'Geral';
-      const ccId = t.costCenterId || 'general';
-      const ccType = t.costCenter?.type;
-      const existing = costCenterMap.get(ccId) || {
-        id: ccId,
-        name: ccName,
-        type: ccType,
+    for (const r of rows) {
+      const id = r.costCenterId || 'general';
+      const cc = r.costCenterId ? byId.get(r.costCenterId) : undefined;
+      const entry = result.get(id) ?? {
+        id,
+        name: cc?.name || 'Geral',
+        type: cc?.type,
         income: 0,
         expense: 0,
       };
-
-      if (t.type === 'entrada') {
-        existing.income += Number(t.amount);
-      } else {
-        existing.expense += Number(t.amount);
-      }
-      costCenterMap.set(ccId, existing);
+      const value = Number(r._sum.amount ?? 0);
+      if (r.type === 'entrada') entry.income += value;
+      else entry.expense += value;
+      result.set(id, entry);
     }
-
-    return Array.from(costCenterMap.values());
+    return Array.from(result.values());
   }
 }

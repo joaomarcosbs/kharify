@@ -32,11 +32,14 @@ services:
       - POSTGRES_APP_PASSWORD=${POSTGRES_APP_PASSWORD}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN}
+      - PLUGGY_MOCK=${PLUGGY_MOCK:-false}
+      - PLUGGY_WEBHOOK_SECRET=${PLUGGY_WEBHOOK_SECRET:-}
       - PLUGGY_CLIENT_ID=${PLUGGY_CLIENT_ID}
       - PLUGGY_CLIENT_SECRET=${PLUGGY_CLIENT_SECRET}
       - PORT=3080
       # A API fica atrás do nginx: necessário para o limite de tentativas enxergar o IP real
       - TRUST_PROXY=1
+      - APP_TIMEZONE=${APP_TIMEZONE:-America/Sao_Paulo}
       - FRONTEND_URL=http://localhost:3000
       # Opcional: remova o comentário e configure para habilitar login com Google
       # - GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com

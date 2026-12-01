@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { CreateDebtDto, UpdateDebtDto, SimulateDebtDto } from './dto/debt.dto';
 import { DebtEntity, AmortizationRow } from '../domain/debt.entity';
+import { computeDebtBalances } from './debt-balances';
 
 @Injectable()
 export class DebtsService {
@@ -41,16 +42,15 @@ export class DebtsService {
       orderBy: { createdAt: 'desc' },
     });
 
-    return Promise.all(
-      debts.map(async (debt) => {
-        const balance = await this.getCurrentBalance(
-          organizationId,
-          debt.id,
-          Number(debt.originalAmount),
-        );
-        return { ...debt, currentBalance: balance };
-      }),
+    const balances = await computeDebtBalances(
+      this.prisma.rls,
+      organizationId,
+      debts,
     );
+    return debts.map((debt) => ({
+      ...debt,
+      currentBalance: balances.get(debt.id) ?? 0,
+    }));
   }
 
   async findOne(organizationId: string, id: string) {
@@ -59,12 +59,12 @@ export class DebtsService {
     });
     if (!debt) throw new NotFoundException('Debt not found');
 
-    const balance = await this.getCurrentBalance(
+    const balances = await computeDebtBalances(
+      this.prisma.rls,
       organizationId,
-      debt.id,
-      Number(debt.originalAmount),
+      [debt],
     );
-    return { ...debt, currentBalance: balance };
+    return { ...debt, currentBalance: balances.get(debt.id) ?? 0 };
   }
 
   async update(organizationId: string, id: string, dto: UpdateDebtDto) {
@@ -138,18 +138,5 @@ export class DebtsService {
     }
 
     return [];
-  }
-
-  private async getCurrentBalance(
-    organizationId: string,
-    debtId: string,
-    originalAmount: number,
-  ): Promise<number> {
-    const aggregate = await this.prisma.rls.transaction.aggregate({
-      where: { debtId, organizationId },
-      _sum: { amount: true },
-    });
-    const paid = Number(aggregate._sum.amount || 0);
-    return Math.max(0, originalAmount - paid);
   }
 }
