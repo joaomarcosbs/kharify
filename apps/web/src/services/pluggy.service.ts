@@ -3,15 +3,20 @@ import type { PluggyItem } from '@/types/entities';
 
 type ApiPayload = Record<string, unknown>;
 
-export interface ConnectTokenResponse {
-  accessToken: string;
-  sandbox?: boolean;
-}
-
 export interface RegisterItemDto {
   itemId: string;
   connectorId?: number;
   connectorName?: string;
+}
+
+// Syncing waits for Pluggy to finish collecting bank data, so it can take a while.
+const SYNC_TIMEOUT_MS = 120000;
+
+export function pluggyErrorMessage(err: unknown): string {
+  const e = err as { response?: { data?: { message?: string | string[] } }; message?: string };
+  const msg = e?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
+  return msg || e?.message || 'Erro inesperado ao falar com a Pluggy.';
 }
 
 export interface SyncResponse {
@@ -22,22 +27,8 @@ export interface SyncResponse {
 }
 
 export const pluggyService = {
-  createConnectToken: async (): Promise<ConnectTokenResponse> => {
-    try {
-      const resp = await api.post<ApiPayload>('/pluggy/connect-token');
-      const data = (resp.data.data ?? resp.data) as Partial<ConnectTokenResponse>;
-      if (data.accessToken) return data as ConnectTokenResponse;
-    } catch {
-      // Fallback for offline / dev mock mode
-    }
-    return {
-      accessToken: `mock-token-${Date.now()}`,
-      sandbox: true,
-    };
-  },
-
   registerItem: async (dto: RegisterItemDto): Promise<PluggyItem> => {
-    const resp = await api.post<ApiPayload>('/pluggy/items', dto);
+    const resp = await api.post<ApiPayload>('/pluggy/items', dto, { timeout: SYNC_TIMEOUT_MS });
     return (resp.data.data ?? resp.data) as PluggyItem;
   },
 
@@ -54,7 +45,9 @@ export const pluggyService = {
   },
 
   syncItem: async (id: string): Promise<SyncResponse> => {
-    const resp = await api.post<ApiPayload>(`/pluggy/items/${id}/sync`);
+    const resp = await api.post<ApiPayload>(`/pluggy/items/${id}/sync`, undefined, {
+      timeout: SYNC_TIMEOUT_MS,
+    });
     return (resp.data.data ?? resp.data) as SyncResponse;
   },
 

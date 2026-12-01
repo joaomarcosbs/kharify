@@ -12,7 +12,7 @@ export interface SearchResult {
 }
 
 const categoryLabels: Record<SearchResult['category'], string> = {
-  account: 'Contas Bancárias',
+  account: 'Contas e Cartões',
   transaction: 'Transações',
   bill: 'Entradas / Saídas Fixas',
   debt: 'Dívidas',
@@ -24,7 +24,7 @@ export const searchService = {
 
     const [accounts, transactions, bills, debts] = await Promise.all([
       accountsService.findAll().catch(() => []),
-      transactionsService.findAll().catch(() => []),
+      transactionsService.findAll({ q: query, limit: 20 }).catch(() => []),
       billsService.findAll().catch(() => []),
       debtsService.findAll().catch(() => []),
     ])
@@ -41,7 +41,8 @@ export const searchService = {
           title: a.name,
           subtitle: a.type,
           category: 'account',
-          url: `/accounts`,
+          // Cartões têm página própria; as demais contas abrem o próprio detalhe.
+          url: a.type === 'cartao' ? `/cards/${a.id}` : `/accounts/${a.id}`,
         })
       })
 

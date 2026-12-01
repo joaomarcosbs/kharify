@@ -2,14 +2,28 @@ import type { Transaction } from '@/types/entities'
 import type { CreateTransactionDto } from '@/types/dto'
 import { api } from '@/lib/api'
 
+export interface TransactionFilters {
+  /** Maximum number of rows (newest first). */
+  limit?: number
+  /** Only transactions that leave from or arrive at this account. */
+  accountId?: string
+  /** Case-insensitive search in the description. */
+  q?: string
+}
+
 export const transactionsService = {
-  findAll: async (): Promise<Transaction[]> => {
-    const resp = await api.get<Transaction[]>('/transactions')
+  findAll: async (filters: TransactionFilters = {}): Promise<Transaction[]> => {
+    const resp = await api.get<Transaction[]>('/transactions', { params: filters })
     const list = Array.isArray(resp.data) ? resp.data : []
     return list
       .map((transaction) => ({
         ...transaction,
         amount: Number(transaction.amount),
+        installmentNumber:
+          transaction.installmentNumber == null ? null : Number(transaction.installmentNumber),
+        installmentTotal:
+          transaction.installmentTotal == null ? null : Number(transaction.installmentTotal),
+        isCardPayment: Boolean(transaction.isCardPayment),
       }))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   },
@@ -48,9 +62,6 @@ export const transactionsService = {
 
   /** Últimas N transações */
   getRecent: async (limit: number = 5): Promise<Transaction[]> => {
-    const list = await transactionsService.findAll()
-    return [...list]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, limit)
+    return transactionsService.findAll({ limit })
   },
 }

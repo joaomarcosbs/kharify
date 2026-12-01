@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { PluggyItem } from "@/types/entities"
-import { pluggyService } from "@/services/pluggy.service"
+import { pluggyService, pluggyErrorMessage } from "@/services/pluggy.service"
 import { Button } from "@/components/ui/button"
 import { Landmark, RefreshCw, Trash2, CheckCircle, AlertCircle, Clock } from "lucide-react"
 
@@ -14,6 +14,7 @@ export function ConnectedBanksPanel({ onRefreshNeeded }: ConnectedBanksPanelProp
   const [items, setItems] = useState<PluggyItem[]>([])
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const loadItems = useCallback(async () => {
     try {
@@ -31,12 +32,15 @@ export function ConnectedBanksPanel({ onRefreshNeeded }: ConnectedBanksPanelProp
 
   const handleSync = async (id: string) => {
     setSyncingId(id)
+    setErrorMessage(null)
     try {
       await pluggyService.syncItem(id)
       await loadItems()
       onRefreshNeeded?.()
     } catch (err) {
       console.error("Manual sync failed:", err)
+      setErrorMessage(pluggyErrorMessage(err))
+      await loadItems()
     } finally {
       setSyncingId(null)
     }
@@ -45,12 +49,14 @@ export function ConnectedBanksPanel({ onRefreshNeeded }: ConnectedBanksPanelProp
   const handleDelete = async (id: string) => {
     if (!confirm("Tem certeza que deseja desconectar esta instituição bancária?")) return
     setDeletingId(id)
+    setErrorMessage(null)
     try {
       await pluggyService.deleteItem(id)
       await loadItems()
       onRefreshNeeded?.()
     } catch (err) {
       console.error("Delete item failed:", err)
+      setErrorMessage(pluggyErrorMessage(err))
     } finally {
       setDeletingId(null)
     }
@@ -76,11 +82,19 @@ export function ConnectedBanksPanel({ onRefreshNeeded }: ConnectedBanksPanelProp
         </div>
       </div>
 
+      {errorMessage && (
+        <div className="mb-3 flex items-start gap-2 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+          <AlertCircle className="size-4 shrink-0 mt-0.5" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {safeItems.map((item) => {
           const isSyncing = syncingId === item.id
           const isDeleting = deletingId === item.id
-          const hasError = item.status === "SYNC_ERROR" || item.status === "LOGIN_ERROR"
+          const hasError = ["SYNC_ERROR", "LOGIN_ERROR", "ERROR", "WAITING_USER_INPUT"].includes(item.status)
+          const isUpdating = ["UPDATING", "LOGIN_IN_PROGRESS", "CREATING"].includes(item.status)
 
           return (
             <div
@@ -107,13 +121,20 @@ export function ConnectedBanksPanel({ onRefreshNeeded }: ConnectedBanksPanelProp
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                     hasError
                       ? "bg-rose-500/10 text-rose-500 border border-rose-500/20"
-                      : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
+                      : isUpdating
+                        ? "bg-amber-500/10 text-amber-500 border border-amber-500/20"
+                        : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
                   }`}
                 >
                   {hasError ? (
                     <>
                       <AlertCircle className="size-2.5" />
                       <span>Erro</span>
+                    </>
+                  ) : isUpdating ? (
+                    <>
+                      <RefreshCw className="size-2.5 animate-spin" />
+                      <span>Atualizando</span>
                     </>
                   ) : (
                     <>

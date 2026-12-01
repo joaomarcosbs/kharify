@@ -7,6 +7,31 @@ export interface AmortizationRow {
 }
 
 export class DebtEntity {
+  /**
+   * Outstanding balance after replaying the payments in chronological order.
+   *
+   * Each payment first accrues one month of interest on the current balance
+   * (`monthlyInterestRate` is a fraction: 0.05 = 5%), then the full amount paid is
+   * deducted. Anything beyond the interest therefore amortizes the principal, including
+   * extra payments; a payment smaller than the interest makes the balance grow.
+   * Without a rate this is simply `original - sum(payments)`. Never returns less than 0.
+   *
+   * Limitation: it accrues one period per payment and ignores late or skipped months.
+   */
+  static balanceAfterPayments(
+    originalAmount: number,
+    monthlyInterestRate: number,
+    payments: Array<{ amount: number }>,
+  ): number {
+    const rate = monthlyInterestRate > 0 ? monthlyInterestRate : 0;
+    let remaining = originalAmount;
+    for (const payment of payments) {
+      if (remaining <= 0) break;
+      remaining = remaining * (1 + rate) - payment.amount;
+    }
+    return Math.round(Math.max(0, remaining) * 100) / 100;
+  }
+
   static simulateByTargetMonths(
     currentBalance: number,
     monthlyInterestRate: number,

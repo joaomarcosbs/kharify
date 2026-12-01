@@ -73,7 +73,7 @@ O projeto não coleta dados de pagamento e foi feito para ser instalado e operad
 | Banco de dados | PostgreSQL 15+ e Prisma 7 |
 | Estado e formulários | Zustand, React Hook Form, Zod |
 | Gráficos | Recharts |
-| Open Finance | API Pluggy e Pluggy Connect |
+| Open Finance | API Pluggy (Item ID do Meu Pluggy) |
 | Proxy reverso | Nginx no Docker Compose |
 
 ## Executar toda a aplicação com Docker
@@ -150,9 +150,11 @@ FRONTEND_URL=http://localhost:3000
 # Google OAuth opcional
 # GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com
 
-# Credenciais Pluggy opcionais. Sem elas, a integração usa o modo sandbox.
+# Credenciais Pluggy / Meu Pluggy opcionais. Sem elas os endpoints do Pluggy retornam um erro
+# claro; dados falsos só são usados com PLUGGY_MOCK=true.
 # PLUGGY_CLIENT_ID=
 # PLUGGY_CLIENT_SECRET=
+# PLUGGY_MOCK=false
 ```
 
 Instale e inicie a API:
@@ -203,7 +205,11 @@ Para preencher um banco de dados de desenvolvimento local com dados de exemplo, 
 | `GOOGLE_CLIENT_ID` | API | Não | Habilita e valida o login com Google no servidor |
 | `PLUGGY_CLIENT_ID` | API | Não | Habilita as credenciais Pluggy |
 | `PLUGGY_CLIENT_SECRET` | API | Não | Habilita as credenciais Pluggy |
+| `PLUGGY_MOCK` | API | Não | `true` devolve dados falsos de teste (sem acesso real ao banco); não use em produção |
+| `PLUGGY_WEBHOOK_SECRET` | API | Não | Habilita `POST /v1/pluggy/webhooks?token=<valor>` (exige URL pública); sem ele o webhook fica desligado |
+| `PLUGGY_REVOKE_ON_DISCONNECT` | API | Não | `true` também apaga o item na Pluggy (removendo-o do meu.pluggy.ai) ao desconectar um banco |
 | `TRUST_PROXY` | API | Não | Use `1` atrás de um proxy reverso para o limite de tentativas enxergar o IP real (já definido no Docker Compose) |
+| `APP_TIMEZONE` | API | Não | Fuso que define o "mês atual" nos dashboards; padrão `America/Sao_Paulo` |
 | `NEXT_PUBLIC_API_URL` | Web | Sim | URL da API visível no navegador |
 | `INTERNAL_API_URL` | Web | Sim | URL da API usada pelas server actions do Next.js |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Web | Não | Exibe o botão de login com Google quando configurada |

@@ -6,10 +6,12 @@ import {
   Body,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { TransactionsService } from '../../application/transactions.service';
 import {
   CreateTransactionDto,
+  ListTransactionsQueryDto,
   UpdateTransactionDto,
 } from '../../application/dto/transaction.dto';
 import { OrganizationId } from '../../../../common/decorators/organization.decorator';
@@ -27,8 +29,11 @@ export class TransactionsController {
   }
 
   @Get()
-  findAll(@OrganizationId() orgId: string) {
-    return this.transactionsService.findAll(orgId);
+  findAll(
+    @OrganizationId() orgId: string,
+    @Query() query: ListTransactionsQueryDto,
+  ) {
+    return this.transactionsService.findAll(orgId, query);
   }
 
   @Roles(UserRole.owner, UserRole.gestor, UserRole.membro)

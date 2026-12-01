@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, useMemo, useCallback } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { PageHeader } from "@/components/page-header"
@@ -10,7 +11,7 @@ import type { AccountType } from "@/types/enums"
 import { accountsService } from "@/services/accounts.service"
 import { useFormat } from "@/hooks/use-format"
 import { ACCOUNT_TYPES } from "@/types/enums"
-import { Wallet, Landmark, CreditCard, BarChart3, LayoutGrid, Table2 } from "lucide-react"
+import { Wallet, Landmark, CreditCard, BarChart3, LayoutGrid, Table2, ArrowRight } from "lucide-react"
 import { AccountFormSheet } from "@/components/forms/account-form-sheet"
 import { PluggyConnectModal } from "@/components/pluggy/pluggy-connect-modal"
 import { ConnectedBanksPanel } from "@/components/pluggy/connected-banks-panel"
@@ -37,29 +38,23 @@ const typeIconColors = {
   corretora: "text-emerald-500",
 }
 
-type FilterTab = "todas" | AccountType
+type FilterTab = "todas" | Exclude<AccountType, "cartao">
 type ViewMode = "cards" | "table"
 
 export default function ContasPage() {
   const router = useRouter()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
-  const [totalBalance, setTotalBalance] = useState(0)
   const [tab, setTab] = useState<FilterTab>("todas")
   const [view, setView] = useState<ViewMode>("cards")
   const { formatCurrency } = useFormat()
 
   const load = useCallback(async () => {
     try {
-      const [accs, total] = await Promise.all([
-        accountsService.findAll(),
-        accountsService.getTotalBalance(),
-      ])
+      const accs = await accountsService.findAll()
       setAccounts(Array.isArray(accs) ? accs : [])
-      setTotalBalance(typeof total === "number" && !isNaN(total) ? total : 0)
     } catch {
       setAccounts([])
-      setTotalBalance(0)
     }
   }, [])
 
@@ -67,13 +62,18 @@ export default function ContasPage() {
     load()
   }, [load])
 
-  const safeAccounts = Array.isArray(accounts) ? accounts : []
-  const filtered = tab === "todas" ? safeAccounts : safeAccounts.filter((a) => a && a.type === tab)
+  // Cartões de crédito têm página própria (/cards): ficam fora desta lista e do patrimônio exibido aqui.
+  const safeAccounts = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.type !== "cartao")
+  const filtered = tab === "todas" ? safeAccounts : safeAccounts.filter((a) => a.type === tab)
+  const totalBalance = safeAccounts.reduce(
+    (sum, a) => sum + (Number(a.runtimeBalance ?? a.initialBalance) || 0),
+    0
+  )
+  const cardsCount = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.type === "cartao").length
 
   const tabs: { label: string; value: FilterTab }[] = [
     { label: "Todas", value: "todas" },
     { label: "Contas", value: "conta" },
-    { label: "Cartões", value: "cartao" },
     { label: "Carteiras", value: "carteira" },
     { label: "Corretoras", value: "corretora" },
   ]
@@ -147,8 +147,9 @@ export default function ContasPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-8">
       <PageHeader
-        title="Contas Bancárias"
+        title="Contas"
         description="Gerencie suas contas bancárias, carteiras e investimentos sincronizados via Open Finance."
+        breadcrumbs={[{ label: "Contas" }]}
         actions={
           <div className="flex items-center gap-3">
             <PluggyConnectModal onSuccess={load} />
@@ -166,8 +167,21 @@ export default function ContasPage() {
         <p className={`text-4xl font-semibold tracking-tighter ${totalBalance >= 0 ? "text-foreground" : "text-red-400"}`}>
           {formatCurrency(totalBalance)}
         </p>
-        <p className="text-xs text-muted-foreground mt-2">Somatório de todas as contas ativas</p>
+        <p className="text-xs text-muted-foreground mt-2">Somatório das contas, carteiras e corretoras (sem cartões de crédito)</p>
       </div>
+
+      <Link
+        href="/cards"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-border/50 bg-muted/30 px-5 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+      >
+        <span className="flex items-center gap-2">
+          <CreditCard className="size-4" />
+          {cardsCount > 0
+            ? `Seus ${cardsCount === 1 ? "cartão" : `${cardsCount} cartões`} de crédito ficam na página Cartões.`
+            : "Cartões de crédito ficam na página Cartões."}
+        </span>
+        <ArrowRight className="size-4 shrink-0" />
+      </Link>
 
       {/* Tabs + View Toggle */}
       <div className="flex items-center justify-between flex-wrap gap-4">

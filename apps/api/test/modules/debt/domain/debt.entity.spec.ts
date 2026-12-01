@@ -52,3 +52,52 @@ describe('DebtEntity - Domain Math', () => {
     });
   });
 });
+
+describe('DebtEntity.balanceAfterPayments', () => {
+  it('sem taxa é original menos a soma dos pagamentos', () => {
+    expect(
+      DebtEntity.balanceAfterPayments(1000, 0, [
+        { amount: 300 },
+        { amount: 200 },
+      ]),
+    ).toBe(500);
+  });
+
+  it('com taxa, cada pagamento cobra os juros do período antes de amortizar', () => {
+    // 1000 * 1.10 - 550 = 550 ; 550 * 1.10 - 550 = 55
+    expect(
+      DebtEntity.balanceAfterPayments(1000, 0.1, [
+        { amount: 550 },
+        { amount: 550 },
+      ]),
+    ).toBe(55);
+  });
+
+  it('pagamento menor que os juros faz o saldo crescer', () => {
+    expect(DebtEntity.balanceAfterPayments(1000, 0.1, [{ amount: 50 }])).toBe(
+      1050,
+    );
+  });
+
+  it('pagamento extra amortiza mais do que a parcela normal', () => {
+    const normal = DebtEntity.balanceAfterPayments(1000, 0.1, [
+      { amount: 200 },
+    ]);
+    const extra = DebtEntity.balanceAfterPayments(1000, 0.1, [{ amount: 400 }]);
+    expect(normal).toBe(900);
+    expect(extra).toBe(700);
+  });
+
+  it('nunca fica negativo e para de acumular juros depois de quitar', () => {
+    expect(
+      DebtEntity.balanceAfterPayments(100, 0.1, [
+        { amount: 500 },
+        { amount: 50 },
+      ]),
+    ).toBe(0);
+  });
+
+  it('sem pagamentos o saldo é o valor original', () => {
+    expect(DebtEntity.balanceAfterPayments(1234.56, 0.05, [])).toBe(1234.56);
+  });
+});

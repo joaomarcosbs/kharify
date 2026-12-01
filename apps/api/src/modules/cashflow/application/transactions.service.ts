@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import {
   CreateTransactionDto,
+  ListTransactionsQueryDto,
   UpdateTransactionDto,
 } from './dto/transaction.dto';
 import { Prisma } from '@prisma/client';
@@ -46,10 +47,18 @@ export class TransactionsService {
     });
   }
 
-  async findAll(organizationId: string) {
+  async findAll(organizationId: string, query: ListTransactionsQueryDto = {}) {
+    const { limit, accountId, q } = query;
     return this.prisma.rls.transaction.findMany({
-      where: { organizationId },
-      orderBy: { date: 'desc' },
+      where: {
+        organizationId,
+        ...(accountId && {
+          OR: [{ accountId }, { accountIdDest: accountId }],
+        }),
+        ...(q && { description: { contains: q, mode: 'insensitive' } }),
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      ...(limit && { take: limit }),
       include: {
         account: true,
         accountDest: true,
@@ -65,15 +74,66 @@ export class TransactionsService {
     });
     if (!existing) throw new NotFoundException('Transaction not found');
 
-    const { date, ...rest } = dto;
-    const data: Prisma.TransactionUpdateInput = { ...rest };
-    if (date) {
-      data.date = new Date(date);
+    // Final state after the update; `undefined` keeps the stored value, `null` clears it.
+    const pick = <T>(
+      incoming: T | null | undefined,
+      current: T | null,
+    ): T | null => (incoming === undefined ? current : incoming);
+
+    const type = dto.type ?? existing.type;
+    const accountId = dto.accountId ?? existing.accountId;
+    const accountIdDest =
+      type === 'transferencia'
+        ? pick(dto.accountIdDest, existing.accountIdDest)
+        : null;
+
+    if (type === 'transferencia' && !accountIdDest) {
+      throw new BadRequestException(
+        'Transfer transactions require an accountIdDest',
+      );
+    }
+    if (type === 'transferencia' && accountId === accountIdDest) {
+      throw new BadRequestException('Cannot transfer to the same account');
     }
 
-    return this.prisma.rls.transaction.update({
-      where: { id },
-      data,
+    // Every referenced entity must belong to this organization (only check what is being set).
+    await this.validateRelations(organizationId, {
+      accountId: dto.accountId,
+      accountIdDest:
+        accountIdDest && accountIdDest !== existing.accountIdDest
+          ? accountIdDest
+          : undefined,
+      categoryId: dto.categoryId ?? undefined,
+      costCenterId: dto.costCenterId ?? undefined,
+      billId: dto.billId ?? undefined,
+      debtId: dto.debtId ?? undefined,
+    });
+
+    const data: Prisma.TransactionUncheckedUpdateInput = {
+      type,
+      accountId,
+      accountIdDest,
+      categoryId: pick(dto.categoryId, existing.categoryId),
+      costCenterId: pick(dto.costCenterId, existing.costCenterId),
+      billId: pick(dto.billId, existing.billId),
+      debtId: pick(dto.debtId, existing.debtId),
+    };
+    if (dto.amount !== undefined) data.amount = dto.amount;
+    if (dto.date) data.date = new Date(dto.date);
+    if (dto.description !== undefined) data.description = dto.description;
+    if (dto.origin !== undefined) data.origin = dto.origin;
+
+    return this.prisma.rls.$transaction(async (tx) => {
+      const updated = await tx.transaction.update({ where: { id }, data });
+
+      // Amount or bill link may have changed: refresh status of the old and the new bill.
+      const billIds = new Set(
+        [existing.billId, updated.billId].filter((b): b is string => !!b),
+      );
+      for (const billId of billIds) {
+        await this.updateBillStatus(tx, organizationId, billId);
+      }
+      return updated;
     });
   }
 
@@ -96,15 +156,17 @@ export class TransactionsService {
 
   private async validateRelations(
     organizationId: string,
-    dto: CreateTransactionDto,
+    dto: Partial<CreateTransactionDto>,
   ) {
-    const acc = await this.prisma.rls.account.findFirst({
-      where: { id: dto.accountId, organizationId },
-    });
-    if (!acc)
-      throw new BadRequestException(
-        'Source account not found in this organization',
-      );
+    if (dto.accountId) {
+      const acc = await this.prisma.rls.account.findFirst({
+        where: { id: dto.accountId, organizationId },
+      });
+      if (!acc)
+        throw new BadRequestException(
+          'Source account not found in this organization',
+        );
+    }
 
     if (dto.accountIdDest) {
       const accDest = await this.prisma.rls.account.findFirst({
@@ -164,7 +226,7 @@ export class TransactionsService {
     if (!bill) return;
 
     const aggregate = await tx.transaction.aggregate({
-      where: { billId, organizationId },
+      where: { billId, organizationId, isPending: false },
       _sum: { amount: true },
     });
 

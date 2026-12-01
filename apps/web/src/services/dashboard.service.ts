@@ -7,7 +7,8 @@ export interface DashboardSummary {
   pendingBillsTotal: number;
   pendingBillsCount: number;
   totalDebtBalance: number;
-  healthScore: number;
+  // null = no data to evaluate yet (e.g. a brand new account)
+  healthScore: number | null;
 }
 
 export interface MonthlyCashflowItem {
@@ -43,8 +44,8 @@ export const dashboardService = {
   getSummary: async (): Promise<DashboardSummary> => {
     const resp = await api.get('/dashboard/summary');
     const raw = unwrap<DashboardSummary>(resp.data);
-    if (!raw || raw.healthScore == null) {
-      throw new Error('Health Score não foi retornado pela API.');
+    if (!raw) {
+      throw new Error('Resumo do dashboard não foi retornado pela API.');
     }
 
     return {
@@ -54,7 +55,7 @@ export const dashboardService = {
       pendingBillsTotal: Number(raw.pendingBillsTotal) || 0,
       pendingBillsCount: Number(raw.pendingBillsCount) || 0,
       totalDebtBalance: Number(raw.totalDebtBalance) || 0,
-      healthScore: Number(raw.healthScore),
+      healthScore: raw.healthScore != null ? Number(raw.healthScore) : null,
     };
   },
 

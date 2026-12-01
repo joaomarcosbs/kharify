@@ -53,7 +53,15 @@ export interface Account {
   runtimeBalance?: number
   pluggyAccountId?: string | null
   pluggyItemId?: string | null
-  createdAt: string
+  createdAt?: string | null
+  // Cartões de crédito (opcionais; contas manuais não têm esses dados)
+  creditLimit?: number | null
+  availableCreditLimit?: number | null
+  billDueDate?: string | null
+  minimumPayment?: number | null
+  cardBrand?: string | null
+  cardLevel?: string | null
+  cardLast4?: string | null
 }
 
 export interface Category {
@@ -108,6 +116,14 @@ export interface Transaction {
   description?: string | null
   origin: TransactionOrigin
   pluggyTransactionId?: string | null
+  /** Fatura do cartão a que a compra pertence ('YYYY-MM'). */
+  invoiceMonth?: string | null
+  installmentNumber?: number | null
+  installmentTotal?: number | null
+  /** Pagamento de fatura de cartão: movimentação interna, não é gasto. */
+  isCardPayment?: boolean
+  /** Ainda não lançada pelo banco: aparece nas listas e faturas, mas não entra em saldos nem relatórios. */
+  isPending?: boolean
   createdAt: string
   // Relações expandidas
   account?: Account | null

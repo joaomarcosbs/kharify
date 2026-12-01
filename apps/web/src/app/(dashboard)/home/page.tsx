@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { PageHeader } from "@/components/page-header"
 import { StatCard } from "@/components/dashboard/stat-card"
 import { CashflowChart } from "@/components/dashboard/cashflow-chart"
@@ -18,24 +18,29 @@ export default function DashboardOverviewPage() {
   const [upcomingBills, setUpcomingBills] = useState(0)
   const [totalBalance, setTotalBalance] = useState(0)
   const [healthScore, setHealthScore] = useState<number | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const { formatCurrency } = useFormat()
 
-  useEffect(() => {
-    async function loadKPIs() {
-      try {
-        const summary = await dashboardService.getSummary()
-        setTotalBalance(summary.totalBalance)
-        setIncome(summary.monthlyIncome)
-        setExpenses(summary.monthlyExpense)
-        setTotalDebt(summary.totalDebtBalance)
-        setUpcomingBills(summary.pendingBillsCount)
-        setHealthScore(summary.healthScore)
-      } catch {
-        setHealthScore(null)
-      }
+  const loadKPIs = useCallback(async () => {
+    try {
+      const summary = await dashboardService.getSummary()
+      setTotalBalance(summary.totalBalance)
+      setIncome(summary.monthlyIncome)
+      setExpenses(summary.monthlyExpense)
+      setTotalDebt(summary.totalDebtBalance)
+      setUpcomingBills(summary.pendingBillsCount)
+      setHealthScore(summary.healthScore)
+      setLoadError(false)
+    } catch (err) {
+      console.error("Failed to load dashboard summary:", err)
+      setHealthScore(null)
+      setLoadError(true)
     }
-    loadKPIs()
   }, [])
+
+  useEffect(() => {
+    loadKPIs()
+  }, [loadKPIs])
 
   const balance = income - expenses
   const balanceTrend = balance >= 0 ? "up" : "down"
@@ -81,6 +86,15 @@ export default function DashboardOverviewPage() {
           ) : undefined
         }
       />
+
+      {loadError && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400">
+          <span>Não foi possível carregar o resumo. Os valores abaixo não são reais.</span>
+          <button onClick={loadKPIs} className="rounded-xl px-3 py-1.5 font-medium hover:bg-rose-500/10 cursor-pointer">
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         <StatCard

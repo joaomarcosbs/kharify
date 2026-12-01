@@ -35,8 +35,17 @@ export function TopCategoriesChart() {
       transactionsService.findAll().catch(() => [] as Transaction[]),
       categoriesService.findAll().catch(() => [] as Category[]),
     ]).then(([transactions, categories]) => {
+      const now = new Date()
+      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
       const categorySpend = transactions
-        .filter((t) => t.type === "saida" && t.categoryId)
+        .filter(
+          (t) =>
+            t.type === "saida" &&
+            t.categoryId &&
+            !t.isCardPayment &&
+            !t.isPending &&
+            String(t.date).slice(0, 7) === monthKey
+        )
         .reduce((acc, t) => {
           const cat = categories.find((c) => c.id === t.categoryId)
           if (cat) {
