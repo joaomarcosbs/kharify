@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { categorizeUncategorized } from './categorization';
 import { RegisterPluggyItemDto } from './dto/pluggy.dto';
 import {
   AccountType,
@@ -22,6 +23,7 @@ import {
   cardAccountName,
   cardTransactionFields,
   detectCardPaymentIds,
+  pluggyCategoryOf,
   resolveAccountName,
 } from '../domain/pluggy-mapping';
 
@@ -405,6 +407,7 @@ export class PluggyService {
         const fieldsFor = (pTx: PluggyTransactionLike) => ({
           isCardPayment: cardPaymentIds.has(pTx.id),
           isPending: pTx.status === 'PENDING',
+          pluggyCategory: pluggyCategoryOf(pTx),
           ...(isCard
             ? cardTransactionFields(pTx)
             : {
@@ -452,6 +455,7 @@ export class PluggyService {
               installmentTotal: true,
               isCardPayment: true,
               isPending: true,
+              pluggyCategory: true,
             },
           });
           const byPluggyId = new Map(all.map((t) => [t.id, t] as const));
@@ -466,7 +470,8 @@ export class PluggyService {
               row.installmentNumber !== desired.installmentNumber ||
               row.installmentTotal !== desired.installmentTotal ||
               row.isCardPayment !== desired.isCardPayment ||
-              row.isPending !== desired.isPending;
+              row.isPending !== desired.isPending ||
+              row.pluggyCategory !== desired.pluggyCategory;
             if (changed) {
               await this.db.transaction.update({
                 where: { id: row.id },
@@ -492,6 +497,13 @@ export class PluggyService {
             },
           });
         }
+      }
+
+      // Categorization must never break a sync: failures are only logged.
+      try {
+        await categorizeUncategorized(this.db, organizationId);
+      } catch (err: any) {
+        this.logger.warn(`Categorization failed: ${this.errorMessage(err)}`);
       }
 
       await this.db.pluggyItem.update({

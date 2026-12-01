@@ -7,6 +7,7 @@ import { Tags } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/dashboard/data-table"
 import { RowActions } from "@/components/dashboard/row-actions"
+import { CategoryRulesSection } from "@/components/dashboard/category-rules-section"
 import { CategoryFormSheet } from "@/components/forms/category-form-sheet"
 import { categoriesService } from "@/services/categories.service"
 import type { Category } from "@/types/entities"
@@ -82,6 +83,8 @@ export default function CategoriesPage() {
           <p className="text-sm text-muted-foreground">As categorias aparecerão nos formulários de transações e contas fixas.</p>
         </div>
       )}
+
+      <CategoryRulesSection categories={categories} />
 
       <CategoryFormSheet
         initialData={editingCategory}
