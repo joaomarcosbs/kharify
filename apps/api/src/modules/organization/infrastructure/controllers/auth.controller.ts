@@ -3,8 +3,11 @@ import { AuthService } from '../../application/auth.service';
 import { RegisterDto } from '../../application/dto/register.dto';
 import { LoginDto } from '../../application/dto/login.dto';
 import { GoogleLoginDto } from '../../application/dto/google-login.dto';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../../../common/decorators/public.decorator';
 
+// Brute-force protection: 10 attempts per minute per IP on every auth route.
+@Throttle({ default: { limit: 10, ttl: 60_000 } })
 @Public()
 @Controller('auth')
 export class AuthController {

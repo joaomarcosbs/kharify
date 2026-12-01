@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ClsModule } from 'nestjs-cls';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { PrismaModule } from './common/prisma/prisma.module';
 import configuration from './config/configurations';
 import { AppController } from './app.controller';
@@ -26,6 +27,8 @@ import { AuditLogInterceptor } from './common/interceptors/audit-log.interceptor
       global: true,
       middleware: { mount: true },
     }),
+    // Global ceiling per IP; auth endpoints override it with a much stricter limit.
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
     PrismaModule,
     OrganizationModule,
     CashflowModule,
@@ -35,6 +38,10 @@ import { AuditLogInterceptor } from './common/interceptors/audit-log.interceptor
   providers: [
     AppService,
     AuditService,
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

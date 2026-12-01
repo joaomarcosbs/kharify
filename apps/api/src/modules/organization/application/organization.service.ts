@@ -113,8 +113,9 @@ export class OrganizationService {
   }
 
   async addMember(organizationId: string, dto: AddMemberDto) {
-    const targetUser = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+    const email = dto.email.trim().toLowerCase();
+    const targetUser = await this.prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
     });
 
     if (targetUser) {
@@ -131,7 +132,7 @@ export class OrganizationService {
       const user = await tx.user.create({
         data: {
           name: dto.name,
-          email: dto.email,
+          email,
           document: dto.document,
           passwordHash,
         },

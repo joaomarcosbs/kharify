@@ -206,6 +206,7 @@ To populate a local development database with sample data, run `npm run prisma:s
 | `GOOGLE_CLIENT_ID` | API | No | Enables and verifies Google login on the server |
 | `PLUGGY_CLIENT_ID` | API | No | Enables Pluggy credentials |
 | `PLUGGY_CLIENT_SECRET` | API | No | Enables Pluggy credentials |
+| `TRUST_PROXY` | API | No | Set to `1` behind a reverse proxy so rate limiting sees the real client IP (set in Docker Compose) |
 | `NEXT_PUBLIC_API_URL` | Web | Yes | API URL visible to the browser |
 | `INTERNAL_API_URL` | Web | Yes | API URL used by Next.js server actions |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Web | No | Shows the Google login button when configured |

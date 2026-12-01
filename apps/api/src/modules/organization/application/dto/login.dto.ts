@@ -1,6 +1,10 @@
+import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsEnum } from 'class-validator';
 
 export class LoginDto {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail()
   email: string;
 
@@ -21,6 +25,9 @@ export class SocialLoginDto {
   @IsNotEmpty()
   providerId: string;
 
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail()
   email: string;
 

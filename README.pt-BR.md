@@ -203,6 +203,7 @@ Para preencher um banco de dados de desenvolvimento local com dados de exemplo, 
 | `GOOGLE_CLIENT_ID` | API | Não | Habilita e valida o login com Google no servidor |
 | `PLUGGY_CLIENT_ID` | API | Não | Habilita as credenciais Pluggy |
 | `PLUGGY_CLIENT_SECRET` | API | Não | Habilita as credenciais Pluggy |
+| `TRUST_PROXY` | API | Não | Use `1` atrás de um proxy reverso para o limite de tentativas enxergar o IP real (já definido no Docker Compose) |
 | `NEXT_PUBLIC_API_URL` | Web | Sim | URL da API visível no navegador |
 | `INTERNAL_API_URL` | Web | Sim | URL da API usada pelas server actions do Next.js |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Web | Não | Exibe o botão de login com Google quando configurada |
