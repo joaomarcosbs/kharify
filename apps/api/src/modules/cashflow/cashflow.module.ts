@@ -3,6 +3,7 @@ import { AccountsService } from './application/accounts.service';
 import { BillsService } from './application/bills.service';
 import { CategoriesService } from './application/categories.service';
 import { CategoryRulesService } from './application/category-rules.service';
+import { SpendingLimitsService } from './application/spending-limits.service';
 import { CostCentersService } from './application/cost-centers.service';
 import { TransactionsService } from './application/transactions.service';
 import { DashboardService } from './application/dashboard.service';
@@ -11,6 +12,7 @@ import { AccountsController } from './infrastructure/controllers/accounts.contro
 import { BillsController } from './infrastructure/controllers/bills.controller';
 import { CategoriesController } from './infrastructure/controllers/categories.controller';
 import { CategoryRulesController } from './infrastructure/controllers/category-rules.controller';
+import { SpendingLimitsController } from './infrastructure/controllers/spending-limits.controller';
 import { CostCentersController } from './infrastructure/controllers/cost-centers.controller';
 import { TransactionsController } from './infrastructure/controllers/transactions.controller';
 import { DashboardController } from './infrastructure/controllers/dashboard.controller';
@@ -23,6 +25,7 @@ import { PluggyController } from './infrastructure/controllers/pluggy.controller
     BillsController,
     CategoriesController,
     CategoryRulesController,
+    SpendingLimitsController,
     CostCentersController,
     TransactionsController,
     DashboardController,
@@ -33,6 +36,7 @@ import { PluggyController } from './infrastructure/controllers/pluggy.controller
     BillsService,
     CategoriesService,
     CategoryRulesService,
+    SpendingLimitsService,
     CostCentersService,
     TransactionsService,
     DashboardService,
@@ -43,6 +47,7 @@ import { PluggyController } from './infrastructure/controllers/pluggy.controller
     BillsService,
     CategoriesService,
     CategoryRulesService,
+    SpendingLimitsService,
     CostCentersService,
     TransactionsService,
     DashboardService,

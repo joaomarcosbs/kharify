@@ -131,16 +131,17 @@ model Organization {
   document  String?          @db.VarChar(14)
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  users         UserOrganizationRole[]
-  accounts      Account[]
-  categories    Category[]
-  categoryRules CategoryRule[]
-  costCenters   CostCenter[]
-  bills         Bill[]
-  transactions  Transaction[]
-  debts         Debt[]
-  auditLogs     AuditLog[]
-  pluggyItems   PluggyItem[]
+  users          UserOrganizationRole[]
+  accounts       Account[]
+  categories     Category[]
+  categoryRules  CategoryRule[]
+  spendingLimits SpendingLimit[]
+  costCenters    CostCenter[]
+  bills          Bill[]
+  transactions   Transaction[]
+  debts          Debt[]
+  auditLogs      AuditLog[]
+  pluggyItems    PluggyItem[]
 
   @@map("organizations")
 }
@@ -196,10 +197,11 @@ model Category {
   groupType      CategoryGroupType @map("group_type")
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   bills        Bill[]
   transactions Transaction[]
   rules        CategoryRule[]
+  limits       SpendingLimit[]
 
   @@index([organizationId])
   @@map("categories")
@@ -221,6 +223,25 @@ model CategoryRule {
   @@map("category_rules")
 }
 
+/// Monthly spending cap for a cost center, a category, or both together.
+/// At least one of them is set (enforced in the migration); one limit per combination.
+model SpendingLimit {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  costCenterId   String?  @map("cost_center_id") @db.Uuid
+  categoryId     String?  @map("category_id") @db.Uuid
+  monthlyAmount  Decimal  @map("monthly_amount") @db.Decimal(18, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  costCenter   CostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: Cascade)
+  category     Category?    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("spending_limits")
+}
+
 model CostCenter {
   id             String         @id @default(uuid()) @db.Uuid
   organizationId String         @map("organization_id") @db.Uuid
@@ -228,9 +249,10 @@ model CostCenter {
   type           CostCenterType
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   bills        Bill[]
   transactions Transaction[]
+  limits       SpendingLimit[]
 
   @@index([organizationId])
   @@map("cost_centers")

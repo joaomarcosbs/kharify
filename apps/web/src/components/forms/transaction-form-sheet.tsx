@@ -22,9 +22,10 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FieldError } from "@/components/ui/field"
 import { TRANSACTION_TYPES } from "@/types/enums"
 import type { TransactionType } from "@/types/enums"
-import type { Account, Category, Transaction } from "@/types/entities"
+import type { Account, Category, CostCenter, Transaction } from "@/types/entities"
 import { accountsService } from "@/services/accounts.service"
 import { categoriesService } from "@/services/categories.service"
+import { costCentersService } from "@/services/cost-centers.service"
 import { transactionsService } from "@/services/transactions.service"
 import { Plus, Save } from "lucide-react"
 
@@ -36,6 +37,7 @@ const schema = z.object({
   accountId: z.string().min(1, "Conta de origem é obrigatória."),
   accountIdDest: z.string().optional(),
   categoryId: z.string().optional(),
+  costCenterId: z.string().optional(),
   amount: z.coerce.number({
     message: "Insira um valor válido.",
   }).min(0.01, "O valor deve ser maior que zero."),
@@ -84,10 +86,12 @@ export function TransactionFormSheet({
 
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [costCenters, setCostCenters] = useState<CostCenter[]>([])
 
   useEffect(() => {
     accountsService.findAll().then(setAccounts)
     categoriesService.findAll().then(setCategories)
+    costCentersService.findAll().then(setCostCenters)
   }, [open])
 
   const {
@@ -105,6 +109,7 @@ export function TransactionFormSheet({
       accountId: "",
       accountIdDest: "",
       categoryId: "",
+      costCenterId: "",
       amount: 0,
       date: new Date(),
       description: "",
@@ -118,6 +123,7 @@ export function TransactionFormSheet({
         accountId: initialData.accountId,
         accountIdDest: initialData.accountIdDest || "",
         categoryId: initialData.categoryId || "",
+        costCenterId: initialData.costCenterId || "",
         amount: initialData.amount,
         date: initialData.date ? new Date(initialData.date) : new Date(),
         description: initialData.description || "",
@@ -128,6 +134,7 @@ export function TransactionFormSheet({
         accountId: "",
         accountIdDest: "",
         categoryId: "",
+        costCenterId: "",
         amount: 0,
         date: new Date(),
         description: "",
@@ -147,6 +154,7 @@ export function TransactionFormSheet({
         accountId: data.accountId,
         accountIdDest: data.type === "transferencia" ? data.accountIdDest : undefined,
         categoryId: data.categoryId || undefined,
+        costCenterId: data.costCenterId || undefined,
         amount: data.amount,
         date: data.date.toISOString(),
         description: data.description || undefined,
@@ -157,6 +165,7 @@ export function TransactionFormSheet({
         accountId: data.accountId,
         accountIdDest: data.type === "transferencia" ? data.accountIdDest : undefined,
         categoryId: data.categoryId || undefined,
+        costCenterId: data.costCenterId || undefined,
         amount: data.amount,
         date: data.date.toISOString(),
         description: data.description || undefined,
@@ -321,6 +330,30 @@ export function TransactionFormSheet({
                 )}
               />
               {errors.categoryId && <FieldError errors={[errors.categoryId]} />}
+            </div>
+
+            <div className="flex flex-col gap-2 col-span-2">
+              <Label htmlFor="tx-cost-center">Centro de custos</Label>
+              <Controller
+                control={control}
+                name="costCenterId"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="tx-cost-center">
+                      <SelectValue>
+                        {field.value
+                          ? costCenters.find((c) => c.id === field.value)?.name
+                          : "Opcional"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {costCenters.map((cc) => (
+                        <SelectItem key={cc.id} value={cc.id}>{cc.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
             </div>
           </div>
 
