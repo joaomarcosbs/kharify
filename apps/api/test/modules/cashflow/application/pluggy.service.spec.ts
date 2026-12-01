@@ -158,7 +158,7 @@ describe('PluggyService', () => {
     });
 
     const mockGet = (routes: Record<string, any>) =>
-      mockedAxios.get.mockImplementation(async (url: string, cfg: any) => {
+      mockedAxios.get.mockImplementation(async (url: string) => {
         // Pluggy v2 cursor pagination: the first call has no `after`, the next ones follow `next`.
         if (url.includes('/v2/transactions')) {
           const after = new URL(url, 'https://x.test').searchParams.get(
