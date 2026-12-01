@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, useMemo } from "react"
+import { PendingBadge } from "@/components/transactions/pending-badge"
 import { ColumnDef } from "@tanstack/react-table"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/dashboard/data-table"
@@ -63,7 +64,12 @@ export default function TransacoesPage() {
       accessorFn: (row) => row.description || "Sem descrição",
       id: "description",
       header: "Descrição",
-      cell: ({ row }) => <span className="font-medium">{row.original.description || "Sem descrição"}</span>,
+      cell: ({ row }) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{row.original.description || "Sem descrição"}</span>
+          {row.original.isPending && <PendingBadge />}
+        </div>
+      ),
     },
     {
       accessorKey: "type",

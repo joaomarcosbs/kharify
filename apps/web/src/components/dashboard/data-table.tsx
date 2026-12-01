@@ -77,15 +77,27 @@ export function DataTable<TData, TValue>({
 
       {/* Table */}
       <div className="rounded-2xl border border-border/50 bg-background dark:bg-sidebar shadow-[0_20px_40px_-5px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.2)] overflow-hidden transition-all duration-200">
-        <div className="overflow-x-auto">
-          <table className="w-full">
+        {/* table-fixed keeps every column inside the card: long text wraps instead of widening the table */}
+        <div className="overflow-x-hidden">
+          <table className="w-full table-fixed">
+            <colgroup>
+              {table.getVisibleLeafColumns().map((column) => (
+                <col
+                  key={column.id}
+                  style={{
+                    width:
+                      column.columnDef.size ?? (column.id === "actions" ? 64 : undefined),
+                  }}
+                />
+              ))}
+            </colgroup>
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id} className="border-b border-border/50">
                   {headerGroup.headers.map((header) => (
                     <th
                       key={header.id}
-                      className={`px-6 py-4 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${
+                      className={`px-4 py-4 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${
                         header.column.getCanSort() ? "cursor-pointer select-none hover:text-foreground transition-colors" : ""
                       }`}
                       onClick={header.column.getToggleSortingHandler()}
@@ -115,7 +127,7 @@ export function DataTable<TData, TValue>({
                     {row.getVisibleCells().map((cell) => (
                       <td
                         key={cell.id}
-                        className="px-6 py-4 text-sm whitespace-nowrap"
+                        className="px-4 py-4 text-sm align-middle break-words"
                       >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>

@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   Building2,
   ChevronRight,
+  CreditCard,
   Home,
   Landmark,
   LogOut,
@@ -51,9 +52,14 @@ const data = {
       icon: Home,
     },
     {
-      title: "Contas Bancárias",
+      title: "Contas",
       url: "/accounts",
       icon: Landmark,
+    },
+    {
+      title: "Cartões",
+      url: "/cards",
+      icon: CreditCard,
     },
     {
       title: "Transações",

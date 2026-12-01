@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useState, useMemo } from "react"
-import { useParams } from "next/navigation"
+import { PendingBadge } from "@/components/transactions/pending-badge"
+import { useParams, useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/dashboard/data-table"
@@ -38,9 +39,11 @@ const txTypeConfig = {
 
 export default function AccountDetailPage() {
   const params = useParams()
+  const router = useRouter()
   const accountId = params.id as string
 
   const [account, setAccount] = useState<Account | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const { formatCurrency } = useFormat()
@@ -50,19 +53,31 @@ export default function AccountDetailPage() {
     return categories.find((c) => c.id === id)?.name ?? "—"
   }, [categories])
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
+    try {
       const [acc, allTx, cats] = await Promise.all([
         accountsService.findOne(accountId),
-        transactionsService.findAll(),
+        transactionsService.findAll({ accountId }),
         categoriesService.findAll(),
       ])
       if (acc) setAccount(acc)
       setTransactions(allTx.filter((t) => t.accountId === accountId || t.accountIdDest === accountId))
       setCategories(cats)
+      setLoadError(false)
+    } catch (err) {
+      console.error("Failed to load account:", err)
+      setLoadError(true)
     }
-    load()
   }, [accountId])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Cartões de crédito têm página própria.
+  useEffect(() => {
+    if (account?.type === "cartao") router.replace(`/cards/${accountId}`)
+  }, [account, accountId, router])
 
   const columns = useMemo<ColumnDef<Transaction, unknown>[]>(() => [
     {
@@ -74,13 +89,18 @@ export default function AccountDetailPage() {
       accessorFn: (row) => row.description || "Sem descrição",
       id: "description",
       header: "Descrição",
-      cell: ({ row }) => <span className="font-medium">{row.original.description || "Sem descrição"}</span>,
+      cell: ({ row }) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{row.original.description || "Sem descrição"}</span>
+          {row.original.isPending && <PendingBadge />}
+        </div>
+      ),
     },
     {
       accessorKey: "type",
       header: "Tipo",
       cell: ({ row }) => {
-        const config = txTypeConfig[row.original.type]
+        const config = txTypeConfig[row.original.type] ?? txTypeConfig.transferencia
         const Icon = config.icon
         return (
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium ${config.bg} ${config.color}`}>
@@ -102,7 +122,7 @@ export default function AccountDetailPage() {
       cell: ({ row }) => {
         const t = row.original
         return (
-          <span className={`font-semibold tabular-nums ${txTypeConfig[t.type].color}`}>
+          <span className={`font-semibold tabular-nums ${(txTypeConfig[t.type] ?? txTypeConfig.transferencia).color}`}>
             {t.type === "entrada" ? "+" : t.type === "saida" ? "-" : ""}
             {formatCurrency(t.amount)}
           </span>
@@ -111,7 +131,21 @@ export default function AccountDetailPage() {
     },
   ], [formatCurrency, getCategoryName])
 
-  if (!account) {
+  if (loadError && !account) {
+    return (
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col items-center gap-4 py-20 text-center">
+        <p className="text-muted-foreground">Não foi possível carregar esta conta.</p>
+        <button
+          onClick={load}
+          className="cursor-pointer rounded-xl border border-border/60 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/50"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    )
+  }
+
+  if (!account || account.type === "cartao") {
     return (
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-8 py-20">
         <p className="text-center text-muted-foreground">Carregando...</p>
@@ -119,16 +153,16 @@ export default function AccountDetailPage() {
     )
   }
 
-  const Icon = typeIcons[account.type]
+  const Icon = typeIcons[account.type] ?? Landmark
   const balance = account.runtimeBalance ?? account.initialBalance
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-8">
       <PageHeader
         title={account.name}
-        description={ACCOUNT_TYPES[account.type]}
+        description={ACCOUNT_TYPES[account.type] ?? account.type}
         breadcrumbs={[
-          { label: "Contas Bancárias", href: "/accounts" },
+          { label: "Contas", href: "/accounts" },
           { label: account.name },
         ]}
       />
@@ -136,7 +170,7 @@ export default function AccountDetailPage() {
       {/* Header card */}
       <div className="rounded-[24px] bg-background dark:bg-sidebar p-8 shadow-[0_20px_40px_-5px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.2)] transition-all duration-200">
         <div className="flex items-center gap-6">
-          <div className={`size-16 rounded-2xl flex items-center justify-center ${typeIconColors[account.type]}`}>
+          <div className={`size-16 rounded-2xl flex items-center justify-center ${typeIconColors[account.type] ?? "text-foreground"}`}>
             <Icon className="size-7" />
           </div>
           <div className="flex-1">

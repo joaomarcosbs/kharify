@@ -48,6 +48,8 @@ export function AccountBalanceChart({ accountId, initialBalance, initialBalanceD
     const today = startOfDay(new Date())
     const initialDate = startOfDay(new Date(initialBalanceDate))
     const sortedTransactions = transactions
+      // pending transactions are not part of the balance until the bank posts them
+      .filter((transaction) => !transaction.isPending)
       .map((transaction) => ({ ...transaction, amount: Number(transaction.amount) || 0, date: new Date(transaction.date) }))
       .filter((transaction) => !Number.isNaN(transaction.date.getTime()))
       .sort((a, b) => a.date.getTime() - b.date.getTime())
