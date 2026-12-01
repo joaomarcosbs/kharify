@@ -15,6 +15,7 @@ import { ArrowDownLeft, ArrowUpRight } from "lucide-react"
 import { BillFormSheet } from "@/components/forms/bill-form-sheet"
 import { CategoryDonutChart } from "@/components/dashboard/category-donut-chart"
 import { RowActions } from "@/components/dashboard/row-actions"
+import { RecurringSuggestions } from "@/components/dashboard/recurring-suggestions"
 
 const statusConfig = {
   aberta: { color: "text-blue-400", bg: "bg-blue-400/10" },
@@ -143,6 +144,11 @@ export function BillsPageBase({
         title={title}
         description={description}
         actions={<BillFormSheet type={type} buttonLabel={buttonLabel} onBillSaved={reloadBills} />}
+      />
+
+      <RecurringSuggestions
+        direction={type === "pagar" ? "saida" : "entrada"}
+        onConfirmed={reloadBills}
       />
 
       {/* Resumo */}
