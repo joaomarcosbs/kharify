@@ -1,6 +1,7 @@
 import {
   currentYearMonth,
   clampCycleStartDay,
+  cycleMonthKeyOf,
   monthKey,
   monthRange,
 } from '../../src/common/utils/month-range';
@@ -72,6 +73,14 @@ describe('month-range', () => {
       expect(monthKey(0, new Date('2026-12-05T01:00:00Z'), TZ, 5)).toBe(
         '2026-11',
       );
+    });
+
+    it('classifica uma data no ciclo a que pertence', () => {
+      const d = (v: string) => new Date(`${v}T00:00:00Z`);
+      expect(cycleMonthKeyOf(d('2026-11-04'), 5)).toBe('2026-10');
+      expect(cycleMonthKeyOf(d('2026-11-05'), 5)).toBe('2026-11');
+      expect(cycleMonthKeyOf(d('2027-01-02'), 5)).toBe('2026-12');
+      expect(cycleMonthKeyOf(d('2026-11-30'))).toBe('2026-11');
     });
 
     it('limita o dia de início a 1-28', () => {

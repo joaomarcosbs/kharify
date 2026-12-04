@@ -66,6 +66,17 @@ export function monthRange(
   return { start, end, label };
 }
 
+/** "YYYY-MM" key of the budget month a calendar date (UTC midnight) belongs to. */
+export function cycleMonthKeyOf(date: Date, startDay = 1): string {
+  const day = clampCycleStartDay(startDay);
+  const shift = date.getUTCDate() >= day ? 0 : -1;
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + shift, 1),
+  )
+    .toISOString()
+    .slice(0, 7);
+}
+
 /** "YYYY-MM" key of the budget month `monthsAgo` before the current one. */
 export function monthKey(
   monthsAgo = 0,

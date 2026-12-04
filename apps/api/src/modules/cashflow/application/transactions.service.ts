@@ -10,6 +10,9 @@ import {
   UpdateTransactionDto,
 } from './dto/transaction.dto';
 import { Prisma } from '@prisma/client';
+import { cycleMonthKeyOf, monthKey } from '../../../common/utils/month-range';
+import { parseMonth } from '../domain/spending-limit';
+import { getCycleStartDay } from './cycle';
 
 @Injectable()
 export class TransactionsService {
@@ -48,10 +51,14 @@ export class TransactionsService {
   }
 
   async findAll(organizationId: string, query: ListTransactionsQueryDto = {}) {
-    const { limit, accountId, q } = query;
+    const { limit, accountId, q, month } = query;
+    const range = month
+      ? parseMonth(month, await getCycleStartDay(this.prisma, organizationId))
+      : null;
     return this.prisma.rls.transaction.findMany({
       where: {
         organizationId,
+        ...(range && { date: { gte: range.start, lt: range.end } }),
         ...(accountId && {
           OR: [{ accountId }, { accountIdDest: accountId }],
         }),
@@ -66,6 +73,29 @@ export class TransactionsService {
         costCenter: true,
       },
     });
+  }
+
+  /**
+   * Budget months ("YYYY-MM") that have transactions, newest first, with how many each
+   * has. The current month is always listed so the picker has somewhere to open.
+   */
+  async months(organizationId: string) {
+    const startDay = await getCycleStartDay(this.prisma, organizationId);
+    const rows = await this.prisma.rls.transaction.groupBy({
+      by: ['date'],
+      where: { organizationId },
+      _count: { _all: true },
+    });
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = cycleMonthKeyOf(row.date, startDay);
+      counts.set(key, (counts.get(key) ?? 0) + row._count._all);
+    }
+    const current = monthKey(0, new Date(), undefined, startDay);
+    if (!counts.has(current)) counts.set(current, 0);
+    return [...counts.entries()]
+      .map(([month, count]) => ({ month, count }))
+      .sort((a, b) => b.month.localeCompare(a.month));
   }
 
   async update(organizationId: string, id: string, dto: UpdateTransactionDto) {
