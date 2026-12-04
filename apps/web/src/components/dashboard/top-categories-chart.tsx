@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useMemo } from "react"
 import { Bar, BarChart, XAxis, YAxis } from "recharts"
 import {
   ChartConfig,
@@ -8,8 +8,6 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart"
-import { transactionsService } from "@/services/transactions.service"
-import { categoriesService } from "@/services/categories.service"
 import type { Transaction, Category } from "@/types/entities"
 
 const colors = [
@@ -27,51 +25,32 @@ const chartConfig = {
   },
 } satisfies ChartConfig
 
-export function TopCategoriesChart() {
-  const [data, setData] = useState<{ name: string; amount: number; fill: string }[]>([])
+interface TopCategoriesChartProps {
+  /** Transactions of the period being shown. */
+  transactions: Transaction[]
+  categories: Category[]
+  subtitle?: string
+}
 
-  useEffect(() => {
-    Promise.all([
-      transactionsService.findAll().catch(() => [] as Transaction[]),
-      categoriesService.findAll().catch(() => [] as Category[]),
-    ]).then(([transactions, categories]) => {
-      const now = new Date()
-      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-      const categorySpend = transactions
-        .filter(
-          (t) =>
-            t.type === "saida" &&
-            t.categoryId &&
-            !t.isCardPayment &&
-            !t.isPending &&
-            String(t.date).slice(0, 7) === monthKey
-        )
-        .reduce((acc, t) => {
-          const cat = categories.find((c) => c.id === t.categoryId)
-          if (cat) {
-            acc[cat.name] = (acc[cat.name] || 0) + Number(t.amount)
-          }
-          return acc
-        }, {} as Record<string, number>)
-
-      const computed = Object.entries(categorySpend)
-        .sort(([, a], [, b]) => b - a)
-        .slice(0, 5)
-        .map(([name, amount], i) => ({
-          name,
-          amount,
-          fill: colors[i],
-        }))
-
-      setData(computed)
-    })
-  }, [])
+export function TopCategoriesChart({ transactions, categories, subtitle = "Maiores despesas do mês" }: TopCategoriesChartProps) {
+  const data = useMemo(() => {
+    const spend: Record<string, number> = {}
+    for (const t of transactions) {
+      if (t.type !== "saida" || !t.categoryId || t.isCardPayment || t.isPending) continue
+      const cat = categories.find((c) => c.id === t.categoryId)
+      if (cat) spend[cat.name] = (spend[cat.name] || 0) + Number(t.amount)
+    }
+    return Object.entries(spend)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5)
+      .map(([name, amount], i) => ({ name, amount, fill: colors[i] }))
+  }, [transactions, categories])
 
   return (
     <div className="rounded-[24px] border-none bg-background dark:bg-sidebar p-6 shadow-[0_20px_40px_-5px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.2)] flex flex-col items-center justify-center gap-4 relative overflow-hidden transition-all duration-200 h-full w-full">
       <div className="w-full text-left shrink-0">
         <h3 className="font-semibold text-base">Top 5 Categorias</h3>
-        <p className="text-[14px] text-muted-foreground mt-0.5">Maiores despesas do mês</p>
+        <p className="text-[14px] text-muted-foreground mt-0.5">{subtitle}</p>
       </div>
 
       <ChartContainer config={chartConfig} className="w-full h-full min-h-[220px] max-h-[300px]">

@@ -7,6 +7,7 @@ import {
   IsString,
   IsUUID,
   IsPositive,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -132,4 +133,9 @@ export class ListTransactionsQueryDto {
   @IsString()
   @MaxLength(100)
   q?: string;
+
+  /** Budget month "YYYY-MM" (see the organization's cycle start day). */
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must be YYYY-MM' })
+  month?: string;
 }

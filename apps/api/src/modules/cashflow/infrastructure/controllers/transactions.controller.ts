@@ -36,6 +36,12 @@ export class TransactionsController {
     return this.transactionsService.findAll(orgId, query);
   }
 
+  /** Budget months that have transactions (for the month picker). */
+  @Get('months')
+  months(@OrganizationId() orgId: string) {
+    return this.transactionsService.months(orgId);
+  }
+
   @Roles(UserRole.owner, UserRole.gestor, UserRole.membro)
   @Patch(':id')
   update(

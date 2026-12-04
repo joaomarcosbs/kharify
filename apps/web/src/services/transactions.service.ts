@@ -9,9 +9,22 @@ export interface TransactionFilters {
   accountId?: string
   /** Case-insensitive search in the description. */
   q?: string
+  /** Budget month "YYYY-MM" (uses the organization's cycle start day). */
+  month?: string
+}
+
+export interface TransactionMonth {
+  month: string
+  count: number
 }
 
 export const transactionsService = {
+  /** Budget months that have transactions, newest first. */
+  getMonths: async (): Promise<TransactionMonth[]> => {
+    const resp = await api.get<TransactionMonth[]>('/transactions/months')
+    return Array.isArray(resp.data) ? resp.data : []
+  },
+
   findAll: async (filters: TransactionFilters = {}): Promise<Transaction[]> => {
     const resp = await api.get<Transaction[]>('/transactions', { params: filters })
     const list = Array.isArray(resp.data) ? resp.data : []

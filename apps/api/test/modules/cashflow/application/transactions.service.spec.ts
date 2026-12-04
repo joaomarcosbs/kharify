@@ -25,7 +25,9 @@ describe('TransactionsService', () => {
       findMany: jest.fn(),
       update: jest.fn(),
       aggregate: jest.fn(),
+      groupBy: jest.fn(),
     },
+    organization: { findUnique: jest.fn() },
     account: { findFirst: jest.fn() },
     category: { findFirst: jest.fn() },
     costCenter: { findFirst: jest.fn() },
@@ -169,6 +171,39 @@ describe('TransactionsService', () => {
         contains: 'mercado',
         mode: 'insensitive',
       });
+    });
+
+    it('filtra pelo mês do ciclo da organização', async () => {
+      mockPrisma.organization.findUnique.mockResolvedValue({
+        cycleStartDay: 5,
+      });
+      await service.findAll('org-1', { month: '2026-11' });
+      const arg = mockPrisma.transaction.findMany.mock.calls[0][0];
+      expect(arg.where.date).toEqual({
+        gte: new Date('2026-11-05T00:00:00Z'),
+        lt: new Date('2026-12-05T00:00:00Z'),
+      });
+    });
+  });
+
+  describe('months', () => {
+    it('agrupa por mês do ciclo, mais recente primeiro, e inclui o mês atual', async () => {
+      mockPrisma.organization.findUnique.mockResolvedValue({
+        cycleStartDay: 5,
+      });
+      mockPrisma.transaction.groupBy.mockResolvedValue([
+        { date: new Date('2026-10-04T00:00:00Z'), _count: { _all: 2 } },
+        { date: new Date('2026-10-05T00:00:00Z'), _count: { _all: 3 } },
+        { date: new Date('2026-10-20T00:00:00Z'), _count: { _all: 4 } },
+      ]);
+      const result = await service.months('org-1');
+      const map = new Map(result.map((r) => [r.month, r.count]));
+      expect(map.get('2026-09')).toBe(2);
+      expect(map.get('2026-10')).toBe(7);
+      expect(result.map((r) => r.month)).toEqual(
+        [...result.map((r) => r.month)].sort().reverse(),
+      );
+      expect(result.length).toBeGreaterThanOrEqual(3);
     });
   });
 });
