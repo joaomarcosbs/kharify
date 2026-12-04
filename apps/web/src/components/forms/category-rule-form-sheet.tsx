@@ -19,10 +19,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FieldError } from "@/components/ui/field"
-import type { Category } from "@/types/entities"
+import type { Category, CostCenter } from "@/types/entities"
+import { costCentersService } from "@/services/cost-centers.service"
 import { categoryRulesService } from "@/services/category-rules.service"
 
 const ANY = "qualquer"
+const NONE = "__none__"
 const TYPE_LABELS: Record<string, string> = {
   [ANY]: "Entradas e saídas",
   entrada: "Só entradas",
@@ -32,6 +34,7 @@ const TYPE_LABELS: Record<string, string> = {
 const schema = z.object({
   pattern: z.string().trim().min(2, "Informe ao menos 2 caracteres."),
   categoryId: z.string().min(1, "Selecione uma categoria."),
+  costCenterId: z.string().optional(),
   transactionType: z.string(),
 })
 
@@ -46,17 +49,19 @@ interface CategoryRuleFormSheetProps {
 export function CategoryRuleFormSheet({ categories, onRuleSaved }: CategoryRuleFormSheetProps) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [costCenters, setCostCenters] = useState<CostCenter[]>([])
 
   const { register, handleSubmit, control, reset, formState: { errors, isSubmitting } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: { pattern: "", categoryId: "", transactionType: ANY },
+    defaultValues: { pattern: "", categoryId: "", costCenterId: "", transactionType: ANY },
   })
 
   useEffect(() => {
     if (open) {
-      reset({ pattern: "", categoryId: "", transactionType: ANY })
+      reset({ pattern: "", categoryId: "", costCenterId: "", transactionType: ANY })
       setError(null)
+      costCentersService.findAll().then(setCostCenters)
     }
   }, [open, reset])
 
@@ -65,6 +70,7 @@ export function CategoryRuleFormSheet({ categories, onRuleSaved }: CategoryRuleF
       const created = await categoryRulesService.create({
         pattern: data.pattern,
         categoryId: data.categoryId,
+        costCenterId: data.costCenterId || undefined,
         transactionType: data.transactionType === ANY ? undefined : (data.transactionType as "entrada" | "saida"),
       })
       setOpen(false)
@@ -85,7 +91,8 @@ export function CategoryRuleFormSheet({ categories, onRuleSaved }: CategoryRuleF
           <SheetTitle>Nova Regra</SheetTitle>
           <SheetDescription>
             Transações sem categoria cuja descrição contenha o texto abaixo recebem a categoria escolhida.
-            Categorias que você já definiu nunca são alteradas.
+            Se escolher um centro de custos, ele também é aplicado às transações que não tenham um.
+            Categorias e centros que você já definiu nunca são alterados.
           </SheetDescription>
         </SheetHeader>
 
@@ -117,6 +124,29 @@ export function CategoryRuleFormSheet({ categories, onRuleSaved }: CategoryRuleF
               )}
             />
             {errors.categoryId && <FieldError errors={[errors.categoryId]} />}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="rule-cost-center">Centro de custos</Label>
+            <Controller
+              control={control}
+              name="costCenterId"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v === NONE ? "" : v)}>
+                  <SelectTrigger id="rule-cost-center">
+                    <SelectValue>
+                      {costCenters.find((c) => c.id === field.value)?.name ?? "Opcional"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Nenhum</SelectItem>
+                    {costCenters.map((cc) => (
+                      <SelectItem key={cc.id} value={cc.id}>{cc.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
 
           <div className="flex flex-col gap-2">

@@ -9,17 +9,19 @@ import { RowActions } from "@/components/dashboard/row-actions"
 import { Button } from "@/components/ui/button"
 import { CategoryRuleFormSheet } from "@/components/forms/category-rule-form-sheet"
 import { categoryRulesService } from "@/services/category-rules.service"
-import type { Category, CategoryRule } from "@/types/entities"
+import { costCentersService } from "@/services/cost-centers.service"
+import type { Category, CategoryRule, CostCenter } from "@/types/entities"
 
 const TYPE_LABELS = { entrada: "Entradas", saida: "Saídas" } as const
 
 function summary(categorized: number) {
-  if (categorized === 0) return "Nenhuma transação sem categoria correspondeu."
-  return `${categorized} transaç${categorized === 1 ? "ão categorizada" : "ões categorizadas"}.`
+  if (categorized === 0) return "Nenhuma transação precisou de ajuste."
+  return `${categorized} transaç${categorized === 1 ? "ão atualizada" : "ões atualizadas"}.`
 }
 
 export function CategoryRulesSection({ categories }: { categories: Category[] }) {
   const [rules, setRules] = useState<CategoryRule[]>([])
+  const [costCenters, setCostCenters] = useState<CostCenter[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [applying, setApplying] = useState(false)
 
@@ -31,6 +33,9 @@ export function CategoryRulesSection({ categories }: { categories: Category[] })
     let cancelled = false
     categoryRulesService.findAll().then((items) => {
       if (!cancelled) setRules(items)
+    })
+    costCentersService.findAll().then((items) => {
+      if (!cancelled) setCostCenters(items)
     })
     return () => { cancelled = true }
   }, [])
@@ -59,6 +64,12 @@ export function CategoryRulesSection({ categories }: { categories: Category[] })
       cell: ({ getValue }) => <span className="text-muted-foreground">{getValue() as string}</span>,
     },
     {
+      id: "costCenter",
+      header: "Centro de custos",
+      accessorFn: (r) => costCenters.find((c) => c.id === r.costCenterId)?.name ?? "—",
+      cell: ({ getValue }) => <span className="text-muted-foreground">{getValue() as string}</span>,
+    },
+    {
       id: "type",
       header: "Aplica a",
       accessorFn: (r) => (r.transactionType ? TYPE_LABELS[r.transactionType] : "Entradas e saídas"),
@@ -74,7 +85,7 @@ export function CategoryRulesSection({ categories }: { categories: Category[] })
         />
       ),
     },
-  ], [categories, load])
+  ], [categories, costCenters, load])
 
   return (
     <section className="flex flex-col gap-4">

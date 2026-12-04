@@ -13,11 +13,19 @@ export class CategoryRulesService {
     });
     if (!category) throw new NotFoundException('Category not found');
 
+    if (dto.costCenterId) {
+      const costCenter = await this.prisma.rls.costCenter.findFirst({
+        where: { id: dto.costCenterId, organizationId },
+      });
+      if (!costCenter) throw new NotFoundException('Cost center not found');
+    }
+
     const rule = await this.prisma.rls.categoryRule.create({
       data: {
         organizationId,
         pattern: dto.pattern.trim(),
         categoryId: dto.categoryId,
+        costCenterId: dto.costCenterId ?? null,
         transactionType: dto.transactionType ?? null,
       },
     });

@@ -79,6 +79,7 @@ export interface CategoryRule {
   /** Trecho que a descrição da transação deve conter (sem diferenciar acentos/maiúsculas). */
   pattern: string
   categoryId: string
+  costCenterId?: string | null
   transactionType?: 'entrada' | 'saida' | null
   createdAt: string
 }
