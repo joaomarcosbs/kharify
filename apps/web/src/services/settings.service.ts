@@ -4,7 +4,6 @@ export interface UserSettings {
   density: "comfortable" | "compact"
   hideBalancesOnStartup: boolean
   baseCurrency: "BRL" | "USD" | "EUR"
-  cycleStartDay: number
   lowBalanceAlert: boolean
   debtAlert: boolean
   weeklyDigest: boolean
@@ -17,7 +16,6 @@ const defaultSettings: UserSettings = {
   density: "comfortable",
   hideBalancesOnStartup: true,
   baseCurrency: "BRL",
-  cycleStartDay: 1,
   lowBalanceAlert: true,
   debtAlert: true,
   weeklyDigest: false,

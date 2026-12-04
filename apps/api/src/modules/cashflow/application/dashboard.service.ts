@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
-import { monthRange } from '../../../common/utils/month-range';
 import { computeHealthScore } from '../domain/health-score';
 import { computeAccountBalances } from './account-balances';
 import { markOverdueBills } from './overdue-bills';
+import { cycleRanges } from './cycle';
 import { computeDebtBalances } from '../../debt/application/debt-balances';
 
 /**
@@ -17,7 +17,7 @@ export class DashboardService {
 
   async getSummary(organizationId: string) {
     const db = this.prisma.rls;
-    const { start, end } = monthRange(0);
+    const [{ start, end }] = await cycleRanges(this.prisma, organizationId, 1);
 
     // 1. Total balance (grouped queries shared with the accounts list).
     const accounts = await db.account.findMany({ where: { organizationId } });
@@ -92,7 +92,7 @@ export class DashboardService {
   }
 
   async getCashflowMonthly(organizationId: string) {
-    const ranges = [5, 4, 3, 2, 1, 0].map((n) => monthRange(n));
+    const ranges = await cycleRanges(this.prisma, organizationId, 6);
     const from = ranges[0].start;
     const to = ranges[ranges.length - 1].end;
 
@@ -125,7 +125,7 @@ export class DashboardService {
 
   async getCategoryBreakdown(organizationId: string) {
     const db = this.prisma.rls;
-    const { start, end } = monthRange(0);
+    const [{ start, end }] = await cycleRanges(this.prisma, organizationId, 1);
 
     const rows = await db.transaction.groupBy({
       by: ['categoryId'],
@@ -160,7 +160,7 @@ export class DashboardService {
 
   async getCostCenterBreakdown(organizationId: string) {
     const db = this.prisma.rls;
-    const { start, end } = monthRange(0);
+    const [{ start, end }] = await cycleRanges(this.prisma, organizationId, 1);
 
     const rows = await db.transaction.groupBy({
       by: ['costCenterId', 'type'],

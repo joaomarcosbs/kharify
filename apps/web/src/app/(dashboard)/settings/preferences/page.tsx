@@ -7,10 +7,15 @@ import { Button } from "@/components/ui/button"
 import { Save, ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { settingsService } from "@/services/settings.service"
+import { organizationService } from "@/services/organization.service"
+import { useOrganizationStore } from "@/stores/organization-store"
 
 export default function PreferencesPage() {
   const [currency, setCurrency] = useState("BRL")
-  const [cycleStart, setCycleStart] = useState("1")
+  const activeOrganization = useOrganizationStore((s) => s.activeOrganization)
+  const setActiveOrganization = useOrganizationStore((s) => s.setActiveOrganization)
+  const [cycleStart, setCycleStart] = useState(String(activeOrganization?.cycleStartDay ?? 1))
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [alertLowBalance, setAlertLowBalance] = useState(true)
   const [alertDebt, setAlertDebt] = useState(true)
   const [weeklyDigest, setWeeklyDigest] = useState(false)
@@ -18,7 +23,6 @@ export default function PreferencesPage() {
   useEffect(() => {
     settingsService.getSettings().then((settings) => {
       setCurrency(settings.baseCurrency)
-      setCycleStart(String(settings.cycleStartDay))
       setAlertLowBalance(settings.lowBalanceAlert)
       setAlertDebt(settings.debtAlert)
       setWeeklyDigest(settings.weeklyDigest)
@@ -26,9 +30,21 @@ export default function PreferencesPage() {
   }, [])
 
   const savePreferences = async () => {
+    setSaveError(null)
+    // The cycle start day is shared by the whole organization, so it lives on the server.
+    if (activeOrganization && Number(cycleStart) !== (activeOrganization.cycleStartDay ?? 1)) {
+      try {
+        const updated = await organizationService.update(activeOrganization.id, {
+          cycleStartDay: Number(cycleStart),
+        })
+        setActiveOrganization({ ...activeOrganization, ...updated })
+      } catch {
+        setSaveError("Não foi possível salvar o início do ciclo. Só donos e gestores podem alterá-lo.")
+        return
+      }
+    }
     await settingsService.updateSettings({
       baseCurrency: currency as "BRL" | "USD" | "EUR",
-      cycleStartDay: Number(cycleStart),
       lowBalanceAlert: alertLowBalance,
       debtAlert: alertDebt,
       weeklyDigest,
@@ -75,16 +91,15 @@ export default function PreferencesPage() {
 
             <div className="flex flex-col gap-2">
               <label className="text-sm font-medium">Início do Ciclo Contábil</label>
+              <span className="text-[13px] text-muted-foreground -mt-1">Totais mensais, gráficos e limites vão do dia escolhido até o dia anterior do mês seguinte, e o mês leva o nome de quando começa.</span>
               <select 
                 value={cycleStart} 
                 onChange={(e) => setCycleStart(e.target.value)}
                 className="flex h-10 w-full items-center justify-between rounded-xl border border-border/50 bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
               >
-                <option value="1">Dia 1</option>
-                <option value="5">Dia 5</option>
-                <option value="10">Dia 10</option>
-                <option value="15">Dia 15</option>
-                <option value="20">Dia 20</option>
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                  <option key={day} value={day}>Dia {day}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -126,6 +141,12 @@ export default function PreferencesPage() {
           </div>
         </div>
         
+        {saveError && (
+          <div role="alert" className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400">
+            {saveError}
+          </div>
+        )}
+
         <div className="flex justify-end mt-4">
           <Button className="gap-2 rounded-xl" onClick={savePreferences}>
             <Save className="size-4" />

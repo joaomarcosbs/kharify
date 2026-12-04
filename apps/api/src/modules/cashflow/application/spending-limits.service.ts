@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { monthRange } from '../../../common/utils/month-range';
+import { getCycleStartDay } from './cycle';
 import { limitStatus, parseMonth } from '../domain/spending-limit';
 import {
   CreateSpendingLimitDto,
@@ -92,7 +93,10 @@ export class SpendingLimitsService {
    */
   async status(organizationId: string, month?: string) {
     const db = this.prisma.rls;
-    const range = parseMonth(month) ?? monthRange(0);
+    const startDay = await getCycleStartDay(this.prisma, organizationId);
+    const range =
+      parseMonth(month, startDay) ??
+      monthRange(0, new Date(), undefined, startDay);
 
     const limits = await db.spendingLimit.findMany({
       where: { organizationId },

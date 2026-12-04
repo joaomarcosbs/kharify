@@ -28,16 +28,20 @@ export function limitStatus(spent: number, limit: number): LimitStatus {
   };
 }
 
-/** Parses "YYYY-MM" into a half-open UTC range matching @db.Date columns; null if invalid. */
+/**
+ * Parses "YYYY-MM" into a half-open UTC range matching @db.Date columns; null if
+ * invalid. The month starts on `startDay` (the organization's cycle start day).
+ */
 export function parseMonth(
   value: string | undefined,
+  startDay = 1,
 ): { start: Date; end: Date } | null {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value ?? '');
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]) - 1;
   return {
-    start: new Date(Date.UTC(year, month, 1)),
-    end: new Date(Date.UTC(year, month + 1, 1)),
+    start: new Date(Date.UTC(year, month, startDay)),
+    end: new Date(Date.UTC(year, month + 1, startDay)),
   };
 }

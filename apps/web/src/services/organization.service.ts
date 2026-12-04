@@ -18,7 +18,7 @@ export const organizationService = {
     return response.data
   },
 
-  update: async (id: string, data: Partial<Pick<Organization, 'name' | 'type' | 'document'>>) => {
+  update: async (id: string, data: Partial<Pick<Organization, 'name' | 'type' | 'document' | 'cycleStartDay'>>) => {
     const response = await api.patch<Organization>(`/organizations/${id}`, data)
     return response.data
   },

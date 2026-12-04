@@ -18,7 +18,8 @@ describe('SpendingLimitsService', () => {
     },
     transaction: { aggregate: jest.fn() },
   };
-  const service = new SpendingLimitsService({ rls } as any);
+  const organization = { findUnique: jest.fn() };
+  const service = new SpendingLimitsService({ rls, organization } as any);
 
   beforeEach(() => jest.resetAllMocks());
 
@@ -80,6 +81,7 @@ describe('SpendingLimitsService', () => {
       },
     ]);
     rls.transaction.aggregate.mockResolvedValue({ _sum: { amount: 450 } });
+    organization.findUnique.mockResolvedValue({ cycleStartDay: 1 });
 
     const [row] = await service.status('org', '2026-11');
 
@@ -103,6 +105,28 @@ describe('SpendingLimitsService', () => {
       },
     });
     expect(where.categoryId).toBeUndefined();
+  });
+
+  it('uses the organization cycle start day for the month window', async () => {
+    rls.spendingLimit.findMany.mockResolvedValue([
+      {
+        id: 'l1',
+        costCenterId: null,
+        categoryId: 'c',
+        monthlyAmount: 500,
+        costCenter: null,
+        category: { name: 'Mercado' },
+      },
+    ]);
+    rls.transaction.aggregate.mockResolvedValue({ _sum: { amount: 10 } });
+    organization.findUnique.mockResolvedValue({ cycleStartDay: 5 });
+
+    await service.status('org', '2026-11');
+
+    expect(rls.transaction.aggregate.mock.calls[0][0].where.date).toEqual({
+      gte: new Date('2026-11-05T00:00:00Z'),
+      lt: new Date('2026-12-05T00:00:00Z'),
+    });
   });
 
   it('404s when updating a limit that does not exist', async () => {
