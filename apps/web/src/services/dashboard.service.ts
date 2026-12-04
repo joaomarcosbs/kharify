@@ -77,3 +77,34 @@ export const dashboardService = {
     return raw || []
   },
 };
+
+export interface ForecastEvent {
+  date: string
+  amount: number
+  description: string
+  source: 'bill' | 'invoice' | 'detected'
+}
+
+export interface ForecastDay {
+  date: string
+  income: number
+  expense: number
+  balance: number
+  events: ForecastEvent[]
+}
+
+export interface Forecast {
+  startBalance: number
+  endBalance: number
+  lowestBalance: number
+  lowestDate: string
+  firstNegativeDate: string | null
+  days: ForecastDay[]
+}
+
+export async function getForecast(days: number, includeDetected: boolean): Promise<Forecast> {
+  const resp = await api.get('/dashboard/forecast', { params: { days, includeDetected } })
+  const raw = unwrap<Forecast>(resp.data)
+  if (!raw) throw new Error('A previsão não foi retornada pela API.')
+  return raw
+}
