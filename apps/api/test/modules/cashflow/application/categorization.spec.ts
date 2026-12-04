@@ -104,3 +104,99 @@ describe('categorizeUncategorized', () => {
     expect(db.transaction.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('categorizeUncategorized with cost center rules', () => {
+  const build = (txs: any[], rules: any[]) =>
+    ({
+      categoryRule: { findMany: jest.fn().mockResolvedValue(rules) },
+      category: {
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn(),
+      },
+      transaction: {
+        findMany: jest.fn().mockResolvedValue(txs),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    }) as any;
+
+  it('sets the rule cost center on rows that have none, keeping their category', async () => {
+    const db = build(
+      [
+        {
+          id: 't1',
+          description: 'Uber trip',
+          type: 'saida',
+          categoryId: 'mine',
+          costCenterId: null,
+        },
+      ],
+      [{ pattern: 'uber', categoryId: 'transport', costCenterId: 'cc1' }],
+    );
+    expect(await categorizeUncategorized(db, 'org')).toBe(1);
+    expect(db.transaction.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['t1'] }, organizationId: 'org', costCenterId: null },
+      data: { costCenterId: 'cc1' },
+    });
+  });
+
+  it('fills both category and cost center on a blank row', async () => {
+    const db = build(
+      [
+        {
+          id: 't1',
+          description: 'Uber trip',
+          type: 'saida',
+          categoryId: null,
+          costCenterId: null,
+        },
+      ],
+      [{ pattern: 'uber', categoryId: 'transport', costCenterId: 'cc1' }],
+    );
+    expect(await categorizeUncategorized(db, 'org')).toBe(1);
+    const datas = db.transaction.updateMany.mock.calls.map(
+      (c: any) => c[0].data,
+    );
+    expect(datas).toEqual(
+      expect.arrayContaining([
+        { costCenterId: 'cc1' },
+        { categoryId: 'transport' },
+      ]),
+    );
+  });
+
+  it('leaves rows that already have category and cost center alone', async () => {
+    const db = build(
+      [
+        {
+          id: 't1',
+          description: 'Uber trip',
+          type: 'saida',
+          categoryId: 'mine',
+          costCenterId: 'other',
+        },
+      ],
+      [{ pattern: 'uber', categoryId: 'transport', costCenterId: 'cc1' }],
+    );
+    expect(await categorizeUncategorized(db, 'org')).toBe(0);
+    expect(db.transaction.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not use Pluggy categories on rows that already have a category', async () => {
+    const db = build(
+      [
+        {
+          id: 't1',
+          description: 'x',
+          type: 'saida',
+          pluggyCategory: 'Taxi',
+          categoryId: 'mine',
+          costCenterId: null,
+        },
+      ],
+      [],
+    );
+    expect(await categorizeUncategorized(db, 'org')).toBe(0);
+    expect(db.category.create).not.toHaveBeenCalled();
+  });
+});

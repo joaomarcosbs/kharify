@@ -217,10 +217,13 @@ model CategoryRule {
   pattern         String
   transactionType TransactionType? @map("transaction_type")
   categoryId      String           @map("category_id") @db.Uuid
+  // Optional: also sets this cost center on matching transactions that have none
+  costCenterId    String?          @map("cost_center_id") @db.Uuid
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   category     Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  costCenter   CostCenter?  @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
   @@map("category_rules")
@@ -267,10 +270,11 @@ model CostCenter {
   type           CostCenterType
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  bills        Bill[]
-  transactions Transaction[]
-  limits       SpendingLimit[]
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bills         Bill[]
+  transactions  Transaction[]
+  categoryRules CategoryRule[]
+  limits        SpendingLimit[]
 
   @@index([organizationId])
   @@map("cost_centers")

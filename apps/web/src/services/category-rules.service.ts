@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 export interface CreateCategoryRuleDto {
   pattern: string
   categoryId: string
+  costCenterId?: string
   transactionType?: 'entrada' | 'saida'
 }
 

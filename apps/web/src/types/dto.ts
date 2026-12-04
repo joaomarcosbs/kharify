@@ -92,8 +92,9 @@ export interface CreateBillDto {
 export interface UpdateBillDto {
   type?: BillType
   accountId?: string
-  categoryId?: string
-  costCenterId?: string
+  /** null clears it; omitted keeps the stored value */
+  categoryId?: string | null
+  costCenterId?: string | null
   amount?: number
   dueDate?: string
   status?: BillStatus
@@ -115,6 +116,13 @@ export interface CreateTransactionDto {
   date: string
   description?: string
   origin?: TransactionOrigin
+}
+
+export interface UpdateTransactionDto
+  extends Partial<Omit<CreateTransactionDto, 'categoryId' | 'costCenterId'>> {
+  /** null clears it; omitted keeps the stored value */
+  categoryId?: string | null
+  costCenterId?: string | null
 }
 
 // --- Debt ---

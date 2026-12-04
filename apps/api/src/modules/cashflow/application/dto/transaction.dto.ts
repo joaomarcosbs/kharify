@@ -83,11 +83,12 @@ export class UpdateTransactionDto {
 
   @IsOptional()
   @IsUUID()
-  categoryId?: string;
+  /** `null` clears it; omitted keeps the stored value. */
+  categoryId?: string | null;
 
   @IsOptional()
   @IsUUID()
-  costCenterId?: string;
+  costCenterId?: string | null;
 
   @IsOptional()
   @IsUUID()

@@ -19,6 +19,11 @@ export class CreateCategoryRuleDto {
   @IsUUID()
   categoryId: string;
 
+  /** Also sets this cost center on matching transactions that have none. */
+  @IsOptional()
+  @IsUUID()
+  costCenterId?: string;
+
   @IsOptional()
   @IsEnum(RuleTransactionTypeDto)
   transactionType?: RuleTransactionTypeDto;

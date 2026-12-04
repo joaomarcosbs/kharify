@@ -22,10 +22,13 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FieldError } from "@/components/ui/field"
 import { BILL_RECURRENCES } from "@/types/enums"
 import type { BillType, BillRecurrence } from "@/types/enums"
-import type { Category, Bill } from "@/types/entities"
+import type { Category, CostCenter, Bill } from "@/types/entities"
 import { categoriesService } from "@/services/categories.service"
+import { costCentersService } from "@/services/cost-centers.service"
 import { billsService } from "@/services/bills.service"
 import { Plus, Save } from "lucide-react"
+
+const NONE = "__none__"
 
 const schema = z.object({
   amount: z.coerce.number({
@@ -35,6 +38,7 @@ const schema = z.object({
     message: "A data de vencimento é obrigatória.",
   }),
   categoryId: z.string().optional(),
+  costCenterId: z.string().optional(),
   recurrence: z.custom<BillRecurrence>(
     (val) => ["nenhuma", "mensal", "anual"].includes(val as string),
     { message: "Selecione uma recorrência." }
@@ -76,10 +80,12 @@ export function BillFormSheet({
   }
 
   const [categories, setCategories] = useState<Category[]>([])
+  const [costCenters, setCostCenters] = useState<CostCenter[]>([])
   const isIncome = type === "receber"
 
   useEffect(() => {
     categoriesService.findAll().then(setCategories)
+    costCentersService.findAll().then(setCostCenters)
   }, [open])
 
   const {
@@ -95,6 +101,7 @@ export function BillFormSheet({
       amount: 0,
       dueDate: new Date(),
       categoryId: "",
+      costCenterId: "",
       recurrence: "mensal",
       description: "",
     },
@@ -106,6 +113,7 @@ export function BillFormSheet({
         amount: initialData.amount,
         dueDate: initialData.dueDate ? new Date(initialData.dueDate) : new Date(),
         categoryId: initialData.categoryId || "",
+        costCenterId: initialData.costCenterId || "",
         recurrence: initialData.recurrence,
         description: initialData.description || "",
       })
@@ -114,6 +122,7 @@ export function BillFormSheet({
         amount: 0,
         dueDate: new Date(),
         categoryId: "",
+        costCenterId: "",
         recurrence: "mensal",
         description: "",
       })
@@ -127,7 +136,8 @@ export function BillFormSheet({
       await billsService.update(initialData.id, {
         amount: data.amount,
         dueDate: data.dueDate.toISOString(),
-        categoryId: data.categoryId || undefined,
+        categoryId: data.categoryId || null,
+        costCenterId: data.costCenterId || null,
         recurrence: data.recurrence,
         description: data.description,
       })
@@ -137,6 +147,7 @@ export function BillFormSheet({
         amount: data.amount,
         dueDate: data.dueDate.toISOString(),
         categoryId: data.categoryId || undefined,
+        costCenterId: data.costCenterId || undefined,
         recurrence: data.recurrence,
         description: data.description,
       })
@@ -226,7 +237,7 @@ export function BillFormSheet({
                 control={control}
                 name="categoryId"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => field.onChange(v === NONE ? "" : v)}>
                     <SelectTrigger id="bill-category" aria-invalid={!!errors.categoryId}>
                       <SelectValue>
                         {field.value 
@@ -235,6 +246,7 @@ export function BillFormSheet({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={NONE}>Nenhuma</SelectItem>
                       {filteredCategories.map((cat) => (
                         <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                       ))}
@@ -269,6 +281,31 @@ export function BillFormSheet({
               />
               {errors.recurrence && <FieldError errors={[errors.recurrence]} />}
             </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="bill-cost-center">Centro de custos</Label>
+            <Controller
+              control={control}
+              name="costCenterId"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v === NONE ? "" : v)}>
+                  <SelectTrigger id="bill-cost-center">
+                    <SelectValue>
+                      {field.value
+                        ? costCenters.find((c) => c.id === field.value)?.name
+                        : "Opcional"}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Nenhum</SelectItem>
+                    {costCenters.map((cc) => (
+                      <SelectItem key={cc.id} value={cc.id}>{cc.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
 
           <Button type="submit" className="rounded-xl gap-2 mt-4">

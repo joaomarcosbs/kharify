@@ -1,5 +1,5 @@
 import type { Transaction } from '@/types/entities'
-import type { CreateTransactionDto } from '@/types/dto'
+import type { CreateTransactionDto, UpdateTransactionDto } from '@/types/dto'
 import { api } from '@/lib/api'
 
 export interface TransactionFilters {
@@ -46,7 +46,7 @@ export const transactionsService = {
     return resp.data
   },
 
-  update: async (id: string, dto: Partial<CreateTransactionDto>): Promise<Transaction> => {
+  update: async (id: string, dto: UpdateTransactionDto): Promise<Transaction> => {
     const resp = await api.patch<Transaction>(`/transactions/${id}`, dto)
     return resp.data
   },

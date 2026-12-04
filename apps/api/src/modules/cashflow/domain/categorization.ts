@@ -9,6 +9,7 @@ export interface RuleLike {
   pattern: string;
   transactionType?: TxKind | null;
   categoryId: string;
+  costCenterId?: string | null;
 }
 
 export interface CategorizableTransaction {

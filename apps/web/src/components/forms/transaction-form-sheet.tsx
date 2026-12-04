@@ -29,6 +29,8 @@ import { costCentersService } from "@/services/cost-centers.service"
 import { transactionsService } from "@/services/transactions.service"
 import { Plus, Save } from "lucide-react"
 
+const NONE = "__none__"
+
 const schema = z.object({
   type: z.custom<TransactionType>(
     (val) => ["entrada", "saida", "transferencia"].includes(val as string),
@@ -153,8 +155,8 @@ export function TransactionFormSheet({
         type: data.type,
         accountId: data.accountId,
         accountIdDest: data.type === "transferencia" ? data.accountIdDest : undefined,
-        categoryId: data.categoryId || undefined,
-        costCenterId: data.costCenterId || undefined,
+        categoryId: data.categoryId || null,
+        costCenterId: data.costCenterId || null,
         amount: data.amount,
         date: data.date.toISOString(),
         description: data.description || undefined,
@@ -313,7 +315,7 @@ export function TransactionFormSheet({
                 control={control}
                 name="categoryId"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => field.onChange(v === NONE ? "" : v)}>
                     <SelectTrigger id="tx-category" aria-invalid={!!errors.categoryId}>
                       <SelectValue>
                         {field.value 
@@ -322,6 +324,7 @@ export function TransactionFormSheet({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={NONE}>Nenhuma</SelectItem>
                       {categories.map((cat) => (
                         <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                       ))}
@@ -338,7 +341,7 @@ export function TransactionFormSheet({
                 control={control}
                 name="costCenterId"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => field.onChange(v === NONE ? "" : v)}>
                     <SelectTrigger id="tx-cost-center">
                       <SelectValue>
                         {field.value
@@ -347,6 +350,7 @@ export function TransactionFormSheet({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={NONE}>Nenhum</SelectItem>
                       {costCenters.map((cc) => (
                         <SelectItem key={cc.id} value={cc.id}>{cc.name}</SelectItem>
                       ))}
