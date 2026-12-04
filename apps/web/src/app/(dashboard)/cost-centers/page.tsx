@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { ColumnDef } from "@tanstack/react-table"
 import { Target } from "lucide-react"
 
+import { currentCycleMonth } from "@/lib/cycle"
+import { useOrganizationStore } from "@/stores/organization-store"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/dashboard/data-table"
 import { RowActions } from "@/components/dashboard/row-actions"
@@ -18,16 +20,12 @@ import { spendingLimitsService, type SpendingLimitStatus } from "@/services/spen
 import type { Category, CostCenter } from "@/types/entities"
 import { COST_CENTER_TYPES } from "@/types/enums"
 
-function currentMonth() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
-}
-
 export default function CostCentersPage() {
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [limits, setLimits] = useState<SpendingLimitStatus[]>([])
-  const [month, setMonth] = useState(currentMonth)
+  const cycleStartDay = useOrganizationStore((s) => s.activeOrganization?.cycleStartDay)
+  const [month, setMonth] = useState(() => currentCycleMonth(cycleStartDay))
   const [editing, setEditing] = useState<CostCenter | null>(null)
 
   const loadCostCenters = useCallback(async () => {

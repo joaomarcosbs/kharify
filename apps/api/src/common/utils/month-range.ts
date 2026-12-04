@@ -30,21 +30,52 @@ export interface MonthRange {
   label: string;
 }
 
-/** Month range `monthsAgo` months before the current month (0 = current month). */
+/** Latest allowed cycle start day: every month has it, so cycles never skip a month. */
+export const MAX_CYCLE_START_DAY = 28;
+
+export function clampCycleStartDay(day: unknown): number {
+  const n = Math.trunc(Number(day));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, MAX_CYCLE_START_DAY);
+}
+
+/**
+ * Budget month `monthsAgo` months before the current one (0 = current). With
+ * `startDay` 1 it is the calendar month. With another day (say 5) the month runs from
+ * the 5th to the 4th of the next one, and is named after the month it starts in; today
+ * belongs to the cycle that started on the latest 5th that already happened.
+ */
 export function monthRange(
   monthsAgo = 0,
   now: Date = new Date(),
   tz: string = appTimezone(),
+  startDay = 1,
 ): MonthRange {
+  const day = clampCycleStartDay(startDay);
   const { year, month } = currentYearMonth(now, tz);
-  const start = new Date(Date.UTC(year, month - monthsAgo, 1));
-  const end = new Date(Date.UTC(year, month - monthsAgo + 1, 1));
+  const todayDay = todayUtcDate(now, tz).getUTCDate();
+  // Before the start day we are still in the cycle that began last month.
+  const base = todayDay >= day ? month : month - 1;
+  const start = new Date(Date.UTC(year, base - monthsAgo, day));
+  const end = new Date(Date.UTC(year, base - monthsAgo + 1, day));
   const label = start.toLocaleString('pt-BR', {
     month: 'short',
     year: '2-digit',
     timeZone: 'UTC',
   });
   return { start, end, label };
+}
+
+/** "YYYY-MM" key of the budget month `monthsAgo` before the current one. */
+export function monthKey(
+  monthsAgo = 0,
+  now: Date = new Date(),
+  tz: string = appTimezone(),
+  startDay = 1,
+): string {
+  return monthRange(monthsAgo, now, tz, startDay)
+    .start.toISOString()
+    .slice(0, 7);
 }
 
 /** Today's calendar date in the given timezone, as a UTC-midnight Date (matches @db.Date). */

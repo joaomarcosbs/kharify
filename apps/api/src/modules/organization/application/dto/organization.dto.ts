@@ -2,7 +2,10 @@ import { Transform } from 'class-transformer';
 import {
   IsNotEmpty,
   IsEnum,
+  IsInt,
   IsOptional,
+  Max,
+  Min,
   IsString,
   IsEmail,
   MinLength,
@@ -35,6 +38,13 @@ export class UpdateOrganizationDto {
   @IsOptional()
   @IsString()
   document?: string;
+
+  /** Day of the month a budget month starts on (1-28). */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(28)
+  cycleStartDay?: number;
 }
 
 export class AddMemberDto {

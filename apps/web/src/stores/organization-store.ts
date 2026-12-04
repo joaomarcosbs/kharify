@@ -6,6 +6,8 @@ export interface Organization {
   name: string;
   type: 'pessoal' | 'empresarial';
   document?: string | null;
+  /** Day of the month a budget month starts on (1-28). */
+  cycleStartDay?: number;
   userRole?: 'owner' | 'gestor' | 'membro';
 }
 

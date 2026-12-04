@@ -36,6 +36,10 @@ describe('spending limits', () => {
       start: new Date('2026-12-01T00:00:00Z'),
       end: new Date('2027-01-01T00:00:00Z'),
     });
+    expect(parseMonth('2026-12', 5)).toEqual({
+      start: new Date('2026-12-05T00:00:00Z'),
+      end: new Date('2027-01-05T00:00:00Z'),
+    });
     expect(parseMonth('2026-13')).toBeNull();
     expect(parseMonth(undefined)).toBeNull();
     expect(parseMonth('abc')).toBeNull();
