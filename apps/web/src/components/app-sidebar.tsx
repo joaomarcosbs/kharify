@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   Building2,
   ChevronRight,
+  CalendarClock,
   CreditCard,
   Home,
   Landmark,
@@ -66,6 +67,11 @@ const data = {
       title: "Transações",
       url: "/transactions",
       icon: ArrowLeftRight,
+    },
+    {
+      title: "Saldo Previsto",
+      url: "/forecast",
+      icon: CalendarClock,
     },
     {
       title: "Categorias",

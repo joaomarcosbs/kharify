@@ -7,6 +7,7 @@ import { SpendingLimitsService } from './application/spending-limits.service';
 import { RecurringService } from './application/recurring.service';
 import { CostCentersService } from './application/cost-centers.service';
 import { TransactionsService } from './application/transactions.service';
+import { ForecastService } from './application/forecast.service';
 import { DashboardService } from './application/dashboard.service';
 import { PluggyService } from './application/pluggy.service';
 import { AccountsController } from './infrastructure/controllers/accounts.controller';
@@ -44,6 +45,7 @@ import { PluggyController } from './infrastructure/controllers/pluggy.controller
     CostCentersService,
     TransactionsService,
     DashboardService,
+    ForecastService,
     PluggyService,
   ],
   exports: [
